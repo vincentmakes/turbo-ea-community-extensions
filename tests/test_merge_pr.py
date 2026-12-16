@@ -134,3 +134,25 @@ def test_filters_from_the_runner_configuration_never_run(repos, tmp_path, driver
     assert r.returncode == 0, r.stdout + r.stderr
     assert (out / "extensions" / "pointer.json").read_text().startswith("version https://")
     assert not marker.exists()
+
+
+def test_relative_paths_as_validate_yml_passes_them(repos):
+    """validate.yml runs `merge-pr.sh trusted pr "$HEAD_SHA" merged` from the workspace root."""
+    trusted, pr, out = repos
+    (pr / "extensions").mkdir()
+    (pr / "extensions" / "new.json").write_text("{}\n")
+    sha = commit_all(pr)
+    r = subprocess.run(
+        ["bash", str(SCRIPT), "trusted", "pr", sha, "merged"],
+        cwd=trusted.parent,
+        capture_output=True,
+        text=True,
+        timeout=60,
+        env=dict(os.environ, GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL="/dev/null"),
+    )
+    assert r.returncode == 0, r.stdout + r.stderr
+    # The worktree is where the later steps look for it: <workspace>/merged.
+    assert out == trusted.parent / "merged"
+    assert (out / "extensions" / "new.json").read_text() == "{}\n"
+    assert (out / "tools" / "rules.txt").read_text() == "rules v2\n"
+    assert not (trusted / "merged").exists()

@@ -24,7 +24,14 @@ fail() { echo "::error::$1"; exit 1; }
 main_dir="$(cd "$1" && pwd)" || fail "main checkout not found: $1"
 pr_dir="$(cd "$2" && pwd)" || fail "pull request checkout not found: $2"
 head_sha="$3"
-out="$4"
+# A relative output directory is relative to the caller's working directory. It is made
+# absolute here because `git -C <main checkout> worktree add` would resolve it against the
+# main checkout, and every later `git -C "$out"` against the caller's directory.
+[ -n "$4" ] || fail "no output directory"
+case "$4" in
+  /*) out="$4" ;;
+  *) out="$PWD/$4" ;;
+esac
 [[ "$head_sha" =~ ^[0-9a-f]{40}$ ]] || fail "not a commit id: $head_sha"
 
 g() {
