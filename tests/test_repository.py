@@ -1,13 +1,16 @@
 """Static checks on the repository's own workflows and the vendored teax.py."""
 
+import base64
 import hashlib
 import re
 from pathlib import Path
 
 import pytest
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
 from community import teaxlib
 from community.limits import REQUIRED_CHECKS
+from community.publish import read_public_key_file
 from community.records import parse_revoked
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -228,3 +231,19 @@ def test_scorecard_is_skipped_while_the_repository_is_private():
     assert found
     for job, lines in found.items():
         assert job_condition(lines) == ["${{ !github.event.repository.private }}"], job
+
+
+COMMUNITY_PUBLIC_KEY = "Bcq+2PkXxH1BFvKm7C5TdSNZ1WwnWxuabn0slA/xZQo="
+
+
+def test_committed_community_public_key_is_the_one_raw_ed25519_key():
+    path = ROOT / "tools" / "community-public-key.txt"
+    keys = [
+        line.strip()
+        for line in path.read_text(encoding="utf-8").splitlines()
+        if line.strip() and not line.strip().startswith("#")
+    ]
+    assert keys == [COMMUNITY_PUBLIC_KEY]
+    assert read_public_key_file(path) == COMMUNITY_PUBLIC_KEY
+    assert len(base64.b64decode(COMMUNITY_PUBLIC_KEY, validate=True)) == 32
+    Ed25519PublicKey.from_public_bytes(base64.b64decode(COMMUNITY_PUBLIC_KEY))  # a real point

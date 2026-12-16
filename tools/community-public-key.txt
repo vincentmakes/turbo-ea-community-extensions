@@ -1,3 +1,4 @@
 # The public half of COMMUNITY_SIGNING_KEY (base64, as `teax keygen` prints TEAX_PUBLIC_KEY).
 # The owner puts it on the first line that is not a comment. The publisher uses it to verify
 # data bundles already on the dist branch, and refuses to run when the secret does not match.
+Bcq+2PkXxH1BFvKm7C5TdSNZ1WwnWxuabn0slA/xZQo=

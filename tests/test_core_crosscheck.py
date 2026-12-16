@@ -14,6 +14,7 @@ import json
 import os
 import subprocess
 from datetime import timedelta
+from pathlib import Path
 
 import pytest
 from conftest import (
@@ -27,13 +28,14 @@ from conftest import (
 )
 from test_publish import H72, add_code, add_data, commit, index, run, world  # noqa: F401
 
-from community import limits
+from community import limits, publish
 from community.limits import MAX_DESCRIPTION_LENGTH, MAX_NAME_LENGTH, MAX_SUMMARY_LENGTH
 from community.text import free_text_problems, listing_problems
 
 AT_LIMIT_ONE_LINE = ("Word " * (MAX_DESCRIPTION_LENGTH // 5))[: MAX_DESCRIPTION_LENGTH - 1] + "."
 AT_LIMIT_MULTILINE = AT_LIMIT_ONE_LINE[: MAX_DESCRIPTION_LENGTH - 13] + "\nSecond line."
 
+ROOT = Path(__file__).resolve().parent.parent
 CORE = os.environ.get("TURBO_EA_CORE_BACKEND")
 CORE_PYTHON = os.environ.get("TURBO_EA_CORE_PYTHON")
 
@@ -251,3 +253,27 @@ def test_listing_text_core_refuses_is_refused_here():
 def test_versions_core_refuses_are_refused_here():
     for version, core_ok in zip(VERSIONS, core_limits()["version"], strict=True):
         assert core_ok or not limits.VERSION_RE.fullmatch(version), version
+
+
+CORE_KEYS = """
+import json
+from app.core.extension_signing import DEFAULT_COMMUNITY_PUBLIC_KEYS
+print(json.dumps(DEFAULT_COMMUNITY_PUBLIC_KEYS))
+"""
+
+
+def test_committed_public_key_is_cores_community_1():
+    r = subprocess.run(
+        [CORE_PYTHON, "-c", CORE_KEYS],
+        cwd=CORE,
+        capture_output=True,
+        text=True,
+        timeout=120,
+        env={**os.environ, "PYTHONPATH": CORE, "SECRET_KEY": "x" * 48},
+    )
+    assert r.returncode == 0, r.stderr[-3000:]
+    core_keys = json.loads(r.stdout.strip().splitlines()[-1])
+    if "community-1" not in core_keys:
+        pytest.skip("this core checkout does not carry community-1 yet")
+    ours = publish.read_public_key_file(ROOT / "tools" / "community-public-key.txt")
+    assert core_keys["community-1"] == ours
