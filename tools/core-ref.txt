@@ -1,5 +1,5 @@
 # Where tools/teax.py was copied from. Written by tools/sync_teax.py; do not edit.
 repository=vincentmakes/turbo-ea
 path=scripts/extension-tools/teax.py
-commit=edd70b2eaeb6a1622673c33ba76f8b407838b08b
+commit=9667fd69c661262679ce1f8804e3b26e7ff54a4d
 sha256=df5201a4d0fdb752a1aeb852ba31a592e19c0daa7dd82864581bb6324dd79307
