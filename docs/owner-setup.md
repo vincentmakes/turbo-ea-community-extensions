@@ -181,16 +181,22 @@ from `https://raw.githubusercontent.com/vincentmakes/turbo-ea-community-extensio
   any file under `tools/`, for example a comment in `tools/community/limits.py`). What you
   should see:
   - if the account is new to GitHub, the runs wait for "Approve and run"; approve them;
-  - **Submission rules** fails with "touches files outside extensions/<login>/ and
-    publishers/<login>.json";
+  - **Submission rules** passes with the notice "Not a submission: nothing under
+    extensions/ or publishers/ changed. It is never merged automatically; the owner reviews
+    it.";
+  - **Submission scanners** passes and logs "No submission folder: nothing to scan.";
   - the auto-merge runs show as skipped while the library is switched off (§6); once it is
     on, the next auto-merge run's summary lists it as "left open";
-  - the merge box says a code-owner review is required and lists you as the code owner of
-    the changed file; as the owner you also see the bypass option to merge without waiting
+  - every required check passes, so what blocks the merge is the code-owner review: the merge
+    box says a code-owner review is required and lists you as the code owner of the changed
+    file; as the owner you also see the bypass option to merge without waiting
     for requirements (do not use it here); the second account has no merge button at all.
   If the merge box does not ask for your review, "Require review from Code Owners" is off or
   `.github/CODEOWNERS` has an error (GitHub shows CODEOWNERS errors when you open the file).
   Leave it open; you close it in §6.
+- What does fail **Submission rules** is a pull request that changes a submission path and
+  also something outside the author's own paths: each such file is reported as
+  "<path>: outside your own paths (extensions/<login>/ and publishers/<login>.json)".
 - A test submission from the same account (a `publishers/<login>.json` and a data extension
   under `extensions/<login>/`): every required check passes and no review is requested.
   Leave it open; it is merged in §6.
