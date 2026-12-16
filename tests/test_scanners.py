@@ -4,6 +4,7 @@ Runs Bandit and Semgrep (installed from requirements-scan.txt, as in CI) with ex
 settings of tools/scanners/scan-submission.sh. Skipped where they are not installed.
 """
 
+import os
 import re
 import shutil
 import subprocess
@@ -233,3 +234,21 @@ def test_scan_fails_when_the_copy_fails(tmp_path):
     (bindir / "cp").chmod(0o755)
     r = run_scan(str(ROOT), str(HELLO), path=str(bindir))
     assert r.returncode == 1 and "copying the submission failed" in r.stdout
+
+
+def test_bandit_runs_on_a_submission_with_many_python_files(tmp_path):
+    """The `*.py` probe must not depend on a race: under pipefail, `find | grep -q .` fails
+    when grep exits before find has written everything (SIGPIPE), which skipped Bandit."""
+    bindir = tmp_path / "bin"
+    bindir.mkdir()
+    log = tmp_path / "ran"
+    for tool in ("gitleaks", "bandit", "semgrep", "osv-scanner", "clamscan"):
+        (bindir / tool).write_text(f'#!/bin/sh\necho {tool} >> "{log}"\n')
+        (bindir / tool).chmod(0o755)
+    submission = tmp_path / "submission"
+    submission.mkdir()
+    for i in range(3000):  # far more than a pipe buffer of file names
+        (submission / f"module_{i:05d}_{'x' * 60}.py").write_text("")
+    r = run_scan(str(ROOT), str(submission), path=f"{bindir}:{os.environ['PATH']}")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "bandit" in log.read_text().split()

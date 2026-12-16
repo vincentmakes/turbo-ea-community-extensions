@@ -56,7 +56,9 @@ run "gitleaks (secrets)" gitleaks dir "$target" --config "$trusted/.gitleaks.tom
   --redact --no-banner --exit-code 1 --max-archive-depth 3 --ignore-gitleaks-allow \
   --gitleaks-ignore-path "$scratch/empty"
 
-if find "$target" -type f -name '*.py' | grep -q .; then
+# `-print -quit` and no pipe: under pipefail, `find | grep -q .` fails when grep exits before
+# find has written every name (SIGPIPE), which would skip Bandit on a large submission.
+if [ -n "$(find "$target" -type f -name '*.py' -print -quit)" ]; then
   # -x '' clears bandit's default excludes (.git, __pycache__, .tox, *.egg, ...): a submission
   # cannot hide a Python file from it by the name of the folder it sits in.
   run "bandit (Python)" bandit -r "$target" -x '' --ignore-nosec -t "$BANDIT_TESTS" -q
