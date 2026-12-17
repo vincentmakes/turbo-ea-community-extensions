@@ -84,11 +84,15 @@ not on the list.
 - Require linear history: **on**.
 - Require a pull request before merging: **on**, required approvals **0**,
   **Require review from Code Owners: on**, "Dismiss stale pull request approvals when new
-  commits are pushed" **on**, "Require approval of the most recent reviewable push" **on**,
-  allowed merge methods: **Squash** only. With `.github/CODEOWNERS`, every path except
-  `/extensions/` and `/publishers/` is owned by you: a pull request that changes a workflow,
-  a tool, a rule, `revoked.json` or a document cannot merge until you approve it, while a
-  pure submission needs no review and the auto-merge job can merge it.
+  commits are pushed" **on**, "Require approval of the most recent reviewable push" **off**,
+  allowed merge methods: **Squash** only. Leave that last-push option off: even with zero
+  required approvals it demands one approval on every pull request, so the auto-merge job
+  could merge nothing. Leave "Require an additional approval for unattributed Copilot pull
+  requests" at its default; it has no effect when the ruleset requires zero approvals.
+  With `.github/CODEOWNERS`, every path except `/extensions/` and `/publishers/` is owned by
+  you: a pull request that changes a workflow, a tool, a rule, `revoked.json` or a document
+  cannot merge until you approve it, while a pure submission needs no review and the
+  auto-merge job can merge it.
 - Settings → General → Pull Requests: untick merge commits and rebase merging, turn off
   "Allow auto-merge" (the bot merges by itself), and set **Default commit message** for
   squash merges to **Pull request title**. The auto-merge job sends its own title and an
