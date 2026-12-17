@@ -1,0 +1,15 @@
+{
+  "key": "community-vincentmakes--cloud-principles",
+  "name": "Cloud architecture principles",
+  "version": "1.0.0",
+  "description": "Five architecture principles for cloud workloads, each with a rationale and its implications, ready to adopt or adapt.",
+  "core": {
+    "min": "2.247.0"
+  },
+  "capabilities": [
+    "content"
+  ],
+  "content": [
+    "content/principles.json"
+  ]
+}
