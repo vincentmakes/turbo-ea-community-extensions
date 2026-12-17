@@ -20,7 +20,7 @@ from conftest import (
 from community.publish import publish
 from community.teaxlib import TEAX_PATH
 
-H72 = timedelta(hours=72)
+WAIT = timedelta(hours=48)
 
 
 def git(repo, *args, when=None, author_when=None):
@@ -96,8 +96,8 @@ def teax_verify(bundle: Path, pub: str) -> subprocess.CompletedProcess:
     )
 
 
-def test_data_extension_published_after_72_hours_and_verifies(world):
-    add_data(world, NOW - H72)
+def test_data_extension_published_after_the_wait_and_verifies(world):
+    add_data(world, NOW - WAIT)
     result = run(world)
     assert result.errors == [] and result.changed
     idx = index(world)
@@ -117,11 +117,15 @@ def test_data_extension_published_after_72_hours_and_verifies(world):
     assert idx["revoked"] == [] and idx["revoked_publishers"] == []
 
 
-def test_71h59m_is_not_enough(world):
-    add_data(world, NOW - H72 + timedelta(minutes=1))
+def test_one_minute_short_of_the_wait_is_not_enough(world):
+    add_data(world, NOW - WAIT + timedelta(minutes=1))
     result = run(world)
     assert index(world)["extensions"] == []
     assert any("waiting" in n for n in result.notices)
+    assert (
+        "community-alice--cloud-principles 1.0.0: waiting (47 h of the 48 h since the last "
+        "change on main)"
+    ) in result.notices
 
 
 def test_author_date_is_ignored_committer_date_counts(world):
@@ -131,10 +135,10 @@ def test_author_date_is_ignored_committer_date_counts(world):
 
 
 def test_revoked_extension_and_publisher_are_left_out_but_listed(world):
-    add_data(world, NOW - H72 * 2)
-    add_data(world, NOW - H72 * 2, login="mallory", uid=666, name="spam-pack")
+    add_data(world, NOW - WAIT * 2)
+    add_data(world, NOW - WAIT * 2, login="mallory", uid=666, name="spam-pack")
     set_manifest(world[0] / "extensions/mallory/spam-pack", name="Spam pack")
-    commit(world[0], NOW - H72 * 2)
+    commit(world[0], NOW - WAIT * 2)
     (world[0] / "revoked.json").write_text(
         json.dumps(
             {
@@ -165,7 +169,7 @@ def test_revoked_extension_and_publisher_are_left_out_but_listed(world):
 
 
 def test_revocation_removes_an_already_published_entry(world):
-    add_data(world, NOW - H72)
+    add_data(world, NOW - WAIT)
     run(world)
     assert len(index(world)["extensions"]) == 1
     (world[0] / "revoked.json").write_text(
@@ -196,9 +200,9 @@ def add_code(world, when, author_keys, login="bob", uid=202):
 
 
 def test_missing_secret_publishes_code_and_revocations_but_skips_data(world):
-    add_data(world, NOW - H72)
+    add_data(world, NOW - WAIT)
     author = keypair()
-    ext = add_code(world, NOW - H72, author)
+    ext = add_code(world, NOW - WAIT, author)
     result = run(world, signing=False)
     idx = index(world)
     keys = [e["key"] for e in idx["extensions"]]
@@ -213,7 +217,7 @@ def test_missing_secret_publishes_code_and_revocations_but_skips_data(world):
 
 def test_code_bundle_is_never_rewritten(world):
     author = keypair()
-    add_code(world, NOW - H72, author)
+    add_code(world, NOW - WAIT, author)
     target = world[1] / "bundles/local-bob--hello/local-bob--hello-1.0.0.teax"
     target.parent.mkdir(parents=True)
     target.write_bytes(b"previously published bytes")
@@ -223,8 +227,8 @@ def test_code_bundle_is_never_rewritten(world):
 
 
 def test_new_version_waits_and_previous_version_stays_listed(world):
-    ext = add_data(world, NOW - H72 * 2)
-    run(world, now=NOW - H72)
+    ext = add_data(world, NOW - WAIT * 2)
+    run(world, now=NOW - WAIT)
     assert index(world)["extensions"][0]["version"] == "1.0.0"
     set_manifest(ext, version="1.1.0", description="More principles for cloud workloads.")
     (ext / "CHANGELOG.md").write_text("## [1.1.0] - 2026-12-14\n- more\n")
@@ -232,20 +236,20 @@ def test_new_version_waits_and_previous_version_stays_listed(world):
     result = run(world)
     assert index(world)["extensions"][0]["version"] == "1.0.0"
     assert any("1.1.0: waiting" in n for n in result.notices)
-    run(world, now=NOW + H72)
+    run(world, now=NOW + WAIT)
     assert index(world)["extensions"][0]["version"] == "1.1.0"
 
 
 def test_first_listing_keeps_a_name_the_second_cannot_take(world):
-    add_data(world, NOW - H72 * 3)
-    add_data(world, NOW - H72 * 2, login="carol", uid=303)
+    add_data(world, NOW - WAIT * 3)
+    add_data(world, NOW - WAIT * 2, login="carol", uid=303)
     result = run(world)
     assert [e["key"] for e in index(world)["extensions"]] == ["community-alice--cloud-principles"]
     assert any("name already used" in n for n in result.notices)
 
 
 def test_unchanged_index_is_not_rewritten(world):
-    add_data(world, NOW - H72)
+    add_data(world, NOW - WAIT)
     run(world)
     before = (world[1] / "index.json").read_text()
     result = run(world, now=NOW + timedelta(hours=1))
@@ -253,7 +257,7 @@ def test_unchanged_index_is_not_rewritten(world):
 
 
 def test_data_bundle_already_published_is_kept_without_the_secret(world):
-    add_data(world, NOW - H72)
+    add_data(world, NOW - WAIT)
     run(world)
     result = run(world, signing=False, now=NOW + timedelta(hours=1))
     assert not result.changed and len(index(world)["extensions"]) == 1
@@ -262,12 +266,12 @@ def test_data_bundle_already_published_is_kept_without_the_secret(world):
 def test_a_listed_version_is_immutable_and_never_revalidated(world, monkeypatch):
     from community import publish as pub
 
-    ext = add_data(world, NOW - H72 * 2)
+    ext = add_data(world, NOW - WAIT * 2)
     run(world)
     payload = json.loads((ext / "content/principles.json").read_text())
     payload["Principles"][0]["title"] = "Changed without a new version"
     (ext / "content/principles.json").write_text(json.dumps(payload))
-    commit(world[0], NOW - H72)
+    commit(world[0], NOW - WAIT)
     before = (world[1] / "index.json").read_bytes()
 
     def never(*a, **k):
@@ -285,7 +289,7 @@ def test_unlisted_bundle_on_dist_must_match_the_whole_signed_manifest(world):
     from community import publish as pub
     from community.extension import validate_extension
 
-    ext = add_data(world, NOW - H72)
+    ext = add_data(world, NOW - WAIT)
     priv = world[2][0]
     parsed, _ = validate_extension(ext, "alice", None)
     target = world[1] / "bundles" / parsed.key / f"{parsed.key}-1.0.0.teax"
@@ -301,23 +305,23 @@ def test_unlisted_bundle_on_dist_must_match_the_whole_signed_manifest(world):
 
 
 def test_invalid_revoked_json_publishes_nothing(world):
-    add_data(world, NOW - H72)
+    add_data(world, NOW - WAIT)
     (world[0] / "revoked.json").write_text("{}")
-    commit(world[0], NOW - H72)
+    commit(world[0], NOW - WAIT)
     result = run(world)
     assert result.errors and not (world[1] / "index.json").exists()
 
 
 def test_signing_key_must_match_the_recorded_public_key(world):
-    add_data(world, NOW - H72)
+    add_data(world, NOW - WAIT)
     result = run(world, public=keypair()[1])
     assert any("does not match" in e for e in result.errors)
 
 
 def test_invalid_extension_is_not_published(world):
-    ext = add_data(world, NOW - H72)
+    ext = add_data(world, NOW - WAIT)
     (ext / "LICENSE").unlink()
-    commit(world[0], NOW - H72)
+    commit(world[0], NOW - WAIT)
     run(world)
     assert index(world)["extensions"] == []
 
@@ -328,9 +332,9 @@ def test_invalid_extension_is_not_published(world):
 def test_one_extension_that_fails_to_build_is_skipped_and_the_others_publish(world, monkeypatch):
     from community import publish as pub
 
-    add_data(world, NOW - H72)
+    add_data(world, NOW - WAIT)
     author = keypair()
-    add_code(world, NOW - H72, author)
+    add_code(world, NOW - WAIT, author)
     real = pub._code_bundle
 
     def explode(ext, target, result):
@@ -347,8 +351,8 @@ def test_one_extension_that_fails_to_build_is_skipped_and_the_others_publish(wor
 def test_validation_crash_in_one_extension_is_a_skip(world, monkeypatch):
     from community import publish as pub
 
-    add_data(world, NOW - H72)
-    add_data(world, NOW - H72, login="carol", uid=303, name="other")
+    add_data(world, NOW - WAIT)
+    add_data(world, NOW - WAIT, login="carol", uid=303, name="other")
     real = pub.validate_extension
 
     def flaky(ext_dir, login, *a, **k):
@@ -366,7 +370,7 @@ def test_validation_crash_in_one_extension_is_a_skip(world, monkeypatch):
 
 
 def test_unreadable_history_fails_the_run_and_writes_nothing(world):
-    add_data(world, NOW - H72)
+    add_data(world, NOW - WAIT)
     shutil.rmtree(world[0] / ".git")
     result = run(world)
     assert any("history" in e for e in result.errors) and not result.changed
@@ -376,7 +380,7 @@ def test_unreadable_history_fails_the_run_and_writes_nothing(world):
 
 
 def test_invalid_revocations_leave_the_previous_index_untouched(world):
-    add_data(world, NOW - H72)
+    add_data(world, NOW - WAIT)
     run(world)
     before = (world[1] / "index.json").read_bytes()
     (world[0] / "revoked.json").write_text("{}")
@@ -389,7 +393,7 @@ def test_invalid_revocations_leave_the_previous_index_untouched(world):
 def test_index_never_points_at_a_bundle_that_is_not_on_disk(world, monkeypatch):
     from community import publish as pub
 
-    add_data(world, NOW - H72)
+    add_data(world, NOW - WAIT)
 
     real = pub.write_atomic
 
@@ -407,9 +411,9 @@ def test_index_never_points_at_a_bundle_that_is_not_on_disk(world, monkeypatch):
 def test_writes_are_atomic_and_leave_no_temporary_files(world, monkeypatch):
     from community import publish as pub
 
-    add_data(world, NOW - H72)
+    add_data(world, NOW - WAIT)
     author = keypair()
-    add_code(world, NOW - H72, author)
+    add_code(world, NOW - WAIT, author)
     replaced = []
     real_replace = os.replace
 
@@ -467,7 +471,7 @@ def test_cli_exit_code_and_changed_flag(world, tmp_path, monkeypatch, capsys):
 
     monkeypatch.setattr(pub, "read_public_key_file", lambda path: None)
     monkeypatch.setattr(cli, "HttpPyPI", FakePyPI)
-    add_data(world, NOW - H72 * 2)
+    add_data(world, NOW - WAIT * 2)
     flag = tmp_path / "changed"
     assert cli_publish(world, flag) == 0 and flag.read_text() == "true"
     assert cli_publish(world, flag) == 0 and flag.read_text() == "false"
@@ -499,9 +503,9 @@ def rev(key, versions=None):
 def test_revocations_only_phase_validates_nothing_and_removes_the_entry(world, monkeypatch):
     from community import publish as pub
 
-    add_data(world, NOW - H72 * 2)
+    add_data(world, NOW - WAIT * 2)
     run(world)
-    add_data(world, NOW - H72, login="carol", uid=303, name="other")  # a new candidate
+    add_data(world, NOW - WAIT, login="carol", uid=303, name="other")  # a new candidate
     revoke(world[0], [rev("community-alice--cloud-principles")])
 
     def never(*a, **k):
@@ -526,9 +530,9 @@ def test_revocations_only_phase_validates_nothing_and_removes_the_entry(world, m
 
 
 def test_revocation_is_written_even_when_no_candidate_can_be_processed(world):
-    add_data(world, NOW - H72 * 2)
+    add_data(world, NOW - WAIT * 2)
     run(world)
-    add_data(world, NOW - H72, login="carol", uid=303, name="other")
+    add_data(world, NOW - WAIT, login="carol", uid=303, name="other")
     revoke(world[0], [rev("community-alice--cloud-principles", ["1.0.0"])])
     result = run(world, budget=0)  # no time at all for new versions
     assert any("time budget spent" in n for n in result.notices)
@@ -536,10 +540,10 @@ def test_revocation_is_written_even_when_no_candidate_can_be_processed(world):
 
 
 def test_budget_takes_oldest_first_and_defers_the_rest(world):
-    add_data(world, NOW - H72 * 3, login="alice", uid=101, name="first")
-    ext = add_data(world, NOW - H72 * 2, login="bob", uid=202, name="second")
+    add_data(world, NOW - WAIT * 3, login="alice", uid=101, name="first")
+    ext = add_data(world, NOW - WAIT * 2, login="bob", uid=202, name="second")
     set_manifest(ext, name="Second principles")
-    commit(world[0], NOW - H72 * 2)
+    commit(world[0], NOW - WAIT * 2)
     ticks = iter([0, 0, 1000, 1000, 1000])
     result = run(world, budget=10, clock=lambda: next(ticks))
     assert [e["key"] for e in index(world)["extensions"]] == ["community-alice--first"]
@@ -551,8 +555,8 @@ def test_budget_takes_oldest_first_and_defers_the_rest(world):
 def test_revoked_publisher_and_key_are_skipped_before_validation(world, monkeypatch):
     from community import publish as pub
 
-    add_data(world, NOW - H72, login="alice", uid=101)
-    add_data(world, NOW - H72, login="mallory", uid=404, name="spam")
+    add_data(world, NOW - WAIT, login="alice", uid=101)
+    add_data(world, NOW - WAIT, login="mallory", uid=404, name="spam")
     revoke(
         world[0],
         [rev("community-alice--cloud-principles")],
@@ -571,7 +575,7 @@ def test_revoked_publisher_and_key_are_skipped_before_validation(world, monkeypa
 
 
 def test_publisher_record_of_a_revoked_account_under_a_new_login_is_skipped(world):
-    add_data(world, NOW - H72, login="mallory2", uid=404, name="spam")
+    add_data(world, NOW - WAIT, login="mallory2", uid=404, name="spam")
     revoke(
         world[0],
         publishers=[
@@ -594,10 +598,10 @@ def test_publisher_record_of_a_revoked_account_under_a_new_login_is_skipped(worl
 def test_full_index_keeps_listed_entries_and_refuses_new_ones_loudly(world, monkeypatch):
     from community import publish as pub
 
-    add_data(world, NOW - H72 * 2, login="zed", uid=909, name="zzz")
+    add_data(world, NOW - WAIT * 2, login="zed", uid=909, name="zzz")
     run(world)
     monkeypatch.setattr(pub, "MAX_INDEX_ENTRIES", 1)
-    add_data(world, NOW - H72, login="alice", uid=101, name="aaa")  # sorts before zzz
+    add_data(world, NOW - WAIT, login="alice", uid=101, name="aaa")  # sorts before zzz
     result = run(world)
     assert [e["key"] for e in index(world)["extensions"]] == ["community-zed--zzz"]
     assert any("index is full" in s for s in result.skipped)
@@ -606,7 +610,7 @@ def test_full_index_keeps_listed_entries_and_refuses_new_ones_loudly(world, monk
 def test_data_bundle_over_cores_catalogue_cap_is_not_listed(world, monkeypatch):
     from community import publish as pub
 
-    add_data(world, NOW - H72)
+    add_data(world, NOW - WAIT)
     monkeypatch.setattr(pub, "MAX_DATA_BUNDLE_BYTES", 100)
     result = run(world)
     assert index(world)["extensions"] == []

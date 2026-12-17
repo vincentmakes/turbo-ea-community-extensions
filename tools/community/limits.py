@@ -84,7 +84,7 @@ ENTROPY_FLOOR_BYTES = 1024
 
 # --- publishing --------------------------------------------------------------------------
 
-PUBLISH_DELAY_SECONDS = 72 * 3600
+PUBLISH_DELAY_SECONDS = 48 * 3600
 COMMUNITY_KEY_ID = "community-1"
 INDEX_FORMAT = "turbo-ea-community-extensions-index"
 INDEX_FORMAT_VERSION = 1

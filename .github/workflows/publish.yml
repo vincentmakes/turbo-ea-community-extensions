@@ -38,7 +38,7 @@ jobs:
     permissions:
       contents: write # push to the dist branch
     steps:
-      - name: Check out main with full history (committer dates decide the 72-hour wait)
+      - name: Check out main with full history (committer dates decide the 48-hour wait)
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: main

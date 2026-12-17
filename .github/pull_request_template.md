@@ -16,4 +16,4 @@ Anything else (documentation, tools, workflows) is reviewed by the owner by hand
 - [ ] The folder has a non-empty `LICENSE`, and I have the right to share everything in it under that licence.
 - [ ] The name, description and content contain no advertising, links in the listing text, or personal data.
 - [ ] Author-signed only: `dist/<key>-<version>.teax` is packed from exactly the committed files and signed with the key in my `publishers/<login>.json`; my private key is not in this pull request.
-- [ ] I understand that a merged data extension is published 72 hours after merge, and that the owner can revoke a listing or a publisher at any time.
+- [ ] I understand that a merged data extension is published 48 hours after merge, and that the owner can revoke a listing or a publisher at any time.

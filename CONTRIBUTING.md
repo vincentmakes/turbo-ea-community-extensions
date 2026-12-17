@@ -95,7 +95,7 @@ new versions until that operator updates the key they trust; tell them in your c
 5. Add `publishers/<your login>.json` (first submission only).
 6. Open the pull request against `main`. The checks report every problem at once in the
    job summary of **Submission rules**.
-7. When all checks are green, the pull request is merged. 72 hours after the merge, the
+7. When all checks are green, the pull request is merged. 48 hours after the merge, the
    publishing job signs the bundle and lists it.
 
 ## What a data extension may do
@@ -201,7 +201,7 @@ administrators see the new version on the Installed tab.
    OSV-Scanner on the pins; **they do not scan the code inside dependency wheels**: what is
    proven is that each wheel is the file PyPI serves for that pinned version and hash.
 5. Open the pull request. When the checks pass it is merged, and the next hourly publishing
-   run lists it (the 72-hour wait applies here too). Instances still install it only after
+   run lists it (the 48-hour wait applies here too). Instances still install it only after
    their operator trusts your key.
 
 A logo is a PNG, JPEG or WebP file (its first bytes must say so). **SVG files are not
@@ -269,7 +269,7 @@ Structure and size
 Change the files, raise `version` (any change to a merged extension needs a strictly higher
 version: a merged version is never changed), add the `CHANGELOG.md` entry, re-sign the
 bundle for an author-signed extension, and open a pull request from the same account. The
-previous version stays listed until the new one has waited its 72 hours.
+previous version stays listed until the new one has waited its 48 hours.
 
 ## How a pull request is checked
 
@@ -279,9 +279,9 @@ fails; update your branch. A passed run is valid for 24 hours, and only until `m
 its tools, workflows, scanner rules or `revoked.json`: after that the auto-merge job asks
 for a fresh run. To re-run the checks, push a commit or close and reopen the pull request.
 
-## The 72-hour wait
+## The 48-hour wait
 
-A version is listed only when the last change to its folder on `main` is at least 72 hours
+A version is listed only when the last change to its folder on `main` is at least 48 hours
 old. The time is the merge commit's committer date, which GitHub sets when it merges; it
 gives the owner and other users a window to report and revoke a harmful listing before any
 instance can see it. A revocation reaches the index at once (a change to `revoked.json`

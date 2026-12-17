@@ -26,7 +26,7 @@ from conftest import (
     sign_code_extension,
     write_publisher,
 )
-from test_publish import H72, add_code, add_data, commit, index, run, world  # noqa: F401
+from test_publish import WAIT, add_code, add_data, commit, index, run, world  # noqa: F401
 
 from community import limits, publish
 from community.limits import MAX_DESCRIPTION_LENGTH, MAX_NAME_LENGTH, MAX_SUMMARY_LENGTH
@@ -73,15 +73,15 @@ def core_parse(path):
 
 def test_core_keeps_every_entry_and_revocation(world):  # noqa: F811
     repo = world[0]
-    add_data(world, NOW - H72 - timedelta(hours=5))
+    add_data(world, NOW - WAIT - timedelta(hours=5))
     # Every listing text at our limit, and a description without a summary, so the derived
     # summary must satisfy core too. A data description is one line (core's data-only rule
     # since 28d4f5e; until then this fixture used two lines, which the catalogue allows).
-    ext = add_data(world, NOW - H72 - timedelta(hours=4), login="carol", uid=303, name="long")
+    ext = add_data(world, NOW - WAIT - timedelta(hours=4), login="carol", uid=303, name="long")
     set_manifest(ext, name="L" * MAX_NAME_LENGTH, description=AT_LIMIT_ONE_LINE)
-    commit(repo, NOW - H72 - timedelta(hours=3))
+    commit(repo, NOW - WAIT - timedelta(hours=3))
     author = keypair()
-    add_code(world, NOW - H72 - timedelta(hours=2), author)
+    add_code(world, NOW - WAIT - timedelta(hours=2), author)
     # An author-signed listing at every limit, with a multi-line description (the catalogue
     # allows line breaks there; only the data tier refuses them).
     erin = keypair()
@@ -94,12 +94,12 @@ def test_core_keeps_every_entry_and_revocation(world):  # noqa: F811
         description=AT_LIMIT_MULTILINE,
     )
     sign_code_extension(ext, erin[0], wheels=dict([own_wheel(ext)]))
-    commit(repo, NOW - H72 - timedelta(hours=2))
+    commit(repo, NOW - WAIT - timedelta(hours=2))
     # A connector: many grants, outbound HTTP, secrets (contract 1a).
     dave = keypair()
     write_publisher(repo, "dave", 404, dave[1])
     make_code_extension(repo, "dave", dave[0], name="connector", fixture="code-connector")
-    commit(repo, NOW - H72 - timedelta(hours=2))
+    commit(repo, NOW - WAIT - timedelta(hours=2))
     (repo / "revoked.json").write_text(
         json.dumps(
             {
@@ -121,7 +121,7 @@ def test_core_keeps_every_entry_and_revocation(world):  # noqa: F811
             }
         )
     )
-    commit(repo, NOW - H72 - timedelta(hours=1))
+    commit(repo, NOW - WAIT - timedelta(hours=1))
     run(world)
     ours = index(world)
     keys = [e["key"] for e in ours["extensions"]]

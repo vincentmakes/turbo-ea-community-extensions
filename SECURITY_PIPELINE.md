@@ -178,7 +178,7 @@ does can stall a revocation:
 
 For each new version:
 
-1. The newest first-parent commit of `main` that touched the folder must be at least 72
+1. The newest first-parent commit of `main` that touched the folder must be at least 48
    hours old by its **committer** date. GitHub sets the committer date when it squash-merges;
    an author date is whatever the submitter's git said (`git commit --date`), so it is never
    used. Following first parents only keeps the commits of any merged side branch, whose

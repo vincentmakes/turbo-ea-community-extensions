@@ -226,9 +226,9 @@ name `LIBRARY_ENABLED`, value `true`. What you should see:
   open", close it without merging;
 - run "Publish index" by hand. The first run creates the `dist` branch with an `index.json`;
   its "Revocations" summary says "0 listing(s) in the index; index changed", and a notice
-  from the "Build new versions" step says the test extension is waiting ("… h of the 72 h
+  from the "Build new versions" step says the test extension is waiting ("… h of the 48 h
   since the last change on main");
-- the test extension is published by the first run at least 72 hours after its merge (the
+- the test extension is published by the first run at least 48 hours after its merge (the
   hourly schedule, or run it by hand): the summary then says "1 listing(s) in the index;
   index changed", and there is no notice "data bundle NOT built because
   COMMUNITY_SIGNING_KEY is not available to this run". If there is, the `publish`

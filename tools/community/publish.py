@@ -9,7 +9,7 @@ A run has two phases, and ``publish.yml`` pushes after each:
    out even when no new version can be processed.
 2. **New versions** (budgeted): a version already listed is immutable and is never validated
    or looked up again. Each folder on ``main`` whose version is not listed yet is a
-   candidate when its newest first-parent commit on ``main`` is at least 72 hours old by its
+   candidate when its newest first-parent commit on ``main`` is at least 48 hours old by its
    **committer** date (GitHub sets it when it squash-merges; the author date is whatever the
    submitter's git said, so it is never used). Candidates are taken oldest first until the
    time budget is spent; the rest wait for the next run. Each one must pass every validator,
@@ -491,8 +491,8 @@ def _candidates(
             age = int(now.timestamp()) - change[1]
             if age < PUBLISH_DELAY_SECONDS:
                 result.notices.append(
-                    f"{key} {version}: waiting ({age // 3600} h of the 72 h since the last "
-                    "change on main)"
+                    f"{key} {version}: waiting ({age // 3600} h of the "
+                    f"{PUBLISH_DELAY_SECONDS // 3600} h since the last change on main)"
                 )
                 continue
             out.append(Candidate(login, ext_dir.name, ext_dir, publisher, key, version, change[1]))
