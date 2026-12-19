@@ -97,7 +97,10 @@ not on the list.
   "Allow auto-merge" (the bot merges by itself), and set **Default commit message** for
   squash merges to **Pull request title**. The auto-merge job sends its own title and an
   empty body anyway; this keeps a hand merge from copying an author's commit messages or
-  pull request description into `main`'s history.
+  pull request description into `main`'s history. Also turn on **Automatically delete head
+  branches**. It is safe here: it removes a merged pull request's branch only when that
+  branch is in this repository; branches in contributors' forks are never touched, and
+  `main` and `dist` are never a pull request's head.
 - Require status checks to pass: **on**, "Require branches to be up to date" **off**,
   source **GitHub Actions** for each, exactly these names:
 
