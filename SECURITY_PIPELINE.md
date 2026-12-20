@@ -228,9 +228,12 @@ index did not change (`--changed-flag`).
   `tools/scorecard-policy.yml` itself; without them the CLI refuses SARIF output (the action
   brings both on its own). The policy names the 18 default checks, reports twelve of them and
   switches off Code-Review, Contributors, Fuzzing, CII-Best-Practices, Packaging and
-  Signed-Releases on purpose (reasons in the file). The Go toolchain is the runner's own (the
-  tools it builds are pinned and checked against Go's checksum database). Dependabot does not
-  watch the Go-installed tools.
+  Signed-Releases on purpose (reasons in the file). Two thresholds sit at the highest score
+  the design allows: SAST at 7, because pull-request scans are not uploaded (a fork's token
+  cannot upload), and Branch-Protection at 3, because the `main` ruleset requires no approvals
+  so that submissions merge automatically; a test pins every threshold. The Go toolchain is the
+  runner's own (the tools it builds are pinned and checked against Go's checksum database).
+  Dependabot does not watch the Go-installed tools.
 - **Dependency wheels are not scanned.** A third-party wheel in an author-signed bundle is
   proven to be the exact file PyPI serves for the version and hash pinned in
   `requirements.txt`, and OSV-Scanner checks the pins for known vulnerabilities. Its code is

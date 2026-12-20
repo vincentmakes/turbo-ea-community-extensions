@@ -10,6 +10,10 @@
 # This file names the 18 default checks of v5.7.0. The experimental SBOM and Webhooks checks
 # are left out on purpose: naming them would run them.
 #
+# Where a threshold was lowered to the highest score the repository's design allows (SAST,
+# Branch-Protection), the reason is next to the entry. If such an alert comes back, the score
+# dropped. tests/test_repository.py pins every threshold.
+#
 # A Scorecard version bump that adds a check needs a new entry here, or the job fails
 # (SCORECARD_VERSION in tools/scanners/install-go-tools.sh).
 version: 1
@@ -17,8 +21,12 @@ policies:
   Token-Permissions:
     score: 10
     mode: enforced
+  # Scorecard marks down four settings of the main ruleset: no required approvals (submissions
+  # merge automatically), last-push approval off (it demands an approval even at zero), the
+  # owner may bypass by pull request, and branches need not be up to date. 3 is what remains:
+  # no force push and no deletion. See docs/owner-setup.md.
   Branch-Protection:
-    score: 10
+    score: 3
     mode: enforced
   Dangerous-Workflow:
     score: 10
@@ -29,8 +37,11 @@ policies:
   Security-Policy:
     score: 10
     mode: enforced
+  # CodeQL runs on every pull request as a required check but uploads only on main, because a
+  # fork's token cannot upload. Scorecard counts only uploaded scans, so 7 is the highest score
+  # this design allows.
   SAST:
-    score: 10
+    score: 7
     mode: enforced
   Binary-Artifacts:
     score: 10

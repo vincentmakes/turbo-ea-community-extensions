@@ -304,6 +304,35 @@ def test_scorecard_policy_covers_every_check_with_valid_entries():
         assert re.fullmatch(r"\d+", entry["score"]) and 0 <= int(entry["score"]) <= 10, check
 
 
+# Every threshold, pinned: lowering one needs a deliberate change here too.
+SCORECARD_THRESHOLDS = {
+    "Token-Permissions": (10, "enforced"),
+    "Branch-Protection": (3, "enforced"),
+    "Dangerous-Workflow": (10, "enforced"),
+    "Pinned-Dependencies": (10, "enforced"),
+    "Security-Policy": (10, "enforced"),
+    "SAST": (7, "enforced"),
+    "Binary-Artifacts": (10, "enforced"),
+    "Dependency-Update-Tool": (10, "enforced"),
+    "Vulnerabilities": (10, "enforced"),
+    "CI-Tests": (10, "enforced"),
+    "License": (9, "enforced"),
+    "Maintained": (1, "enforced"),
+    "Code-Review": (10, "disabled"),
+    "Contributors": (10, "disabled"),
+    "Fuzzing": (10, "disabled"),
+    "CII-Best-Practices": (10, "disabled"),
+    "Packaging": (10, "disabled"),
+    "Signed-Releases": (10, "disabled"),
+}
+
+
+def test_scorecard_policy_thresholds_are_the_pinned_ones():
+    _, policies = scorecard_policy((ROOT / "tools" / "scorecard-policy.yml").read_text())
+    parsed = {check: (int(e["score"]), e["mode"]) for check, e in policies.items()}
+    assert parsed == SCORECARD_THRESHOLDS
+
+
 COMMUNITY_PUBLIC_KEY = "Bcq+2PkXxH1BFvKm7C5TdSNZ1WwnWxuabn0slA/xZQo="
 
 
