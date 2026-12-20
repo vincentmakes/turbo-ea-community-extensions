@@ -1,0 +1,76 @@
+# Policy for the weekly Scorecard job (.github/workflows/scorecard.yml).
+#
+# The scorecard CLI writes SARIF only with a policy that has an entry for every check it runs.
+# The policy also decides which checks run: every check named here is run, the disabled ones
+# too; they are only not reported.
+#   enforced: the check is reported in the Security tab when it scores below `score`.
+#   disabled: the check is never reported.
+# The job is informational: it gates nothing.
+#
+# This file names the 18 default checks of v5.7.0. The experimental SBOM and Webhooks checks
+# are left out on purpose: naming them would run them.
+#
+# A Scorecard version bump that adds a check needs a new entry here, or the job fails
+# (SCORECARD_VERSION in tools/scanners/install-go-tools.sh).
+version: 1
+policies:
+  Token-Permissions:
+    score: 10
+    mode: enforced
+  Branch-Protection:
+    score: 10
+    mode: enforced
+  Dangerous-Workflow:
+    score: 10
+    mode: enforced
+  Pinned-Dependencies:
+    score: 10
+    mode: enforced
+  Security-Policy:
+    score: 10
+    mode: enforced
+  SAST:
+    score: 10
+    mode: enforced
+  Binary-Artifacts:
+    score: 10
+    mode: enforced
+  Dependency-Update-Tool:
+    score: 10
+    mode: enforced
+  Vulnerabilities:
+    score: 10
+    mode: enforced
+  CI-Tests:
+    score: 10
+    mode: enforced
+  License:
+    score: 9
+    mode: enforced
+  Maintained:
+    score: 1
+    mode: enforced
+  # Submissions merge with zero approvals by design, and the repository has one maintainer.
+  Code-Review:
+    score: 10
+    mode: disabled
+  # One maintainer.
+  Contributors:
+    score: 10
+    mode: disabled
+  # No fuzzing is set up.
+  Fuzzing:
+    score: 10
+    mode: disabled
+  # No OpenSSF Best Practices badge.
+  CII-Best-Practices:
+    score: 10
+    mode: disabled
+  # Nothing is published as a package.
+  Packaging:
+    score: 10
+    mode: disabled
+  # The repository makes no releases.
+  Signed-Releases:
+    score: 10
+    mode: disabled

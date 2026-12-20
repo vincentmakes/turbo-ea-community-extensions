@@ -42,7 +42,12 @@ jobs:
         env:
           GITHUB_AUTH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
-        run: scorecard --repo="github.com/$REPO" --format=sarif --show-details > scorecard.sarif
+          # The CLI refuses --format=sarif and --policy without it (the official action sets
+          # it itself). SARIF also needs a policy entry for every check it runs.
+          ENABLE_SARIF: "1"
+        run: >-
+          scorecard --repo="github.com/$REPO" --format=sarif --show-details
+          --policy=tools/scorecard-policy.yml > scorecard.sarif
       - name: Upload to the Security tab
         uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
         with:

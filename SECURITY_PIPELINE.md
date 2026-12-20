@@ -223,9 +223,14 @@ index did not change (`--changed-flag`).
 - **Not pinned.** ClamAV is Ubuntu's package and its signature database is downloaded fresh
   on every run (`TODO(owner)` in `validate.yml`). The Scorecard job uses the scorecard CLI
   built with `go install` at a pinned version instead of `ossf/scorecard-action`, which has
-  no pinned SHA available yet (`TODO(owner)` in `scorecard.yml`). The Go toolchain is the
-  runner's own (the tools it builds are pinned and checked against Go's checksum database).
-  Dependabot does not watch the Go-installed tools.
+  no pinned SHA available yet (`TODO(owner)` in `scorecard.yml`). Because the CLI is run
+  directly, the job sets the `ENABLE_SARIF` switch and passes the policy
+  `tools/scorecard-policy.yml` itself; without them the CLI refuses SARIF output (the action
+  brings both on its own). The policy names the 18 default checks, reports twelve of them and
+  switches off Code-Review, Contributors, Fuzzing, CII-Best-Practices, Packaging and
+  Signed-Releases on purpose (reasons in the file). The Go toolchain is the runner's own (the
+  tools it builds are pinned and checked against Go's checksum database). Dependabot does not
+  watch the Go-installed tools.
 - **Dependency wheels are not scanned.** A third-party wheel in an author-signed bundle is
   proven to be the exact file PyPI serves for the version and hash pinned in
   `requirements.txt`, and OSV-Scanner checks the pins for known vulnerabilities. Its code is

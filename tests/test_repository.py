@@ -233,6 +233,77 @@ def test_scorecard_is_skipped_while_the_repository_is_private():
         assert job_condition(lines) == ["${{ !github.event.repository.private }}"], job
 
 
+def test_scorecard_sarif_step_sets_enable_sarif_and_a_policy():
+    """The scorecard CLI refuses --format=sarif and --policy unless ENABLE_SARIF is set, and
+    writes SARIF only with a policy entry for every check it runs."""
+    found = steps((ROOT / ".github" / "workflows" / "scorecard.yml").read_text())
+    sarif = [lines for lines in found.values() if "--format=sarif" in "\n".join(lines)]
+    assert len(sarif) == 1
+    body = "\n".join(sarif[0])
+    env, run = body.split("        run:")
+    assert re.search(r"^        env:$", env, re.M)
+    assert re.search(r"^          ENABLE_SARIF: \S+", env, re.M)
+    assert not re.search(r"^        working-directory:", body, re.M)
+    policies = re.findall(r"--policy=(\S+)", run)
+    assert len(policies) == 1
+    assert (ROOT / policies[0]).is_file(), policies[0]
+
+
+# The default (non-experimental) checks of Scorecard v5.7.0. The policy must name exactly
+# these: Scorecard runs every check a policy names and needs an entry for every check it runs.
+SCORECARD_CHECKS = {
+    "Binary-Artifacts",
+    "Branch-Protection",
+    "CI-Tests",
+    "CII-Best-Practices",
+    "Code-Review",
+    "Contributors",
+    "Dangerous-Workflow",
+    "Dependency-Update-Tool",
+    "Fuzzing",
+    "License",
+    "Maintained",
+    "Packaging",
+    "Pinned-Dependencies",
+    "SAST",
+    "Security-Policy",
+    "Signed-Releases",
+    "Token-Permissions",
+    "Vulnerabilities",
+}
+
+
+def scorecard_policy(text):
+    """(version, {check: {"score": ..., "mode": ...}}) from the policy's simple YAML."""
+    version, policies, current, inside = None, {}, None, False
+    for line in text.splitlines():
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        if m := re.fullmatch(r"version: (\S+)", line):
+            version = m.group(1)
+        elif line == "policies:":
+            inside = True
+        elif inside and (m := re.fullmatch(r"  ([\w-]+):", line)):
+            current = m.group(1)
+            assert current not in policies, current
+            policies[current] = {}
+        elif inside and current and (m := re.fullmatch(r"    (score|mode): (\S+)", line)):
+            policies[current][m.group(1)] = m.group(2)
+        else:
+            raise AssertionError(f"unexpected line in the Scorecard policy: {line!r}")
+    return version, policies
+
+
+def test_scorecard_policy_covers_every_check_with_valid_entries():
+    version, policies = scorecard_policy((ROOT / "tools" / "scorecard-policy.yml").read_text())
+    assert version == "1"
+    assert set(policies) == SCORECARD_CHECKS
+    for check, entry in policies.items():
+        assert set(entry) == {"score", "mode"}, check
+        assert entry["mode"] in ("enforced", "disabled"), check
+        assert re.fullmatch(r"\d+", entry["score"]) and 0 <= int(entry["score"]) <= 10, check
+
+
 COMMUNITY_PUBLIC_KEY = "Bcq+2PkXxH1BFvKm7C5TdSNZ1WwnWxuabn0slA/xZQo="
 
 
