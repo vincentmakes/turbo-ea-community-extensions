@@ -30,6 +30,8 @@ jobs:
           persist-credentials: false
       - name: Install gitleaks (go install, checksum-database verified)
         run: bash tools/scanners/install-go-tools.sh gitleaks
+      - name: Self-test the configuration (what its publisher-key entry passes, and what it does not)
+        run: bash tools/scanners/gitleaks-selftest.sh .
       - name: Scan the commits of this change (pull request) or the whole history
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}

@@ -4,8 +4,29 @@
 #
 # The default rule set is extended, never replaced. Add an allowlist entry only for one known
 # non-secret, by exact value, with a reason. A real credential is rotated, never allowlisted.
+# The one entry that is not for a value is the publisher-key entry below; tests pin its shape
+# (tests/test_scanners.py), and it stays the only one.
 
 title = "Turbo EA community extensions"
 
 [extend]
 useDefault = true
+
+# A publisher's public signing key, where CONTRIBUTING.md asks for it: the "key" member of
+# publishers/<login>.json. The generic-api-key rule flags it for its shape alone (a member
+# named "key" with a random value), so without this entry no author-signed publisher passes.
+# It is an entry for a place, not for a value, because the place holds nothing else: the
+# Submission rules refuse any other member in that file, and they check the author's signed
+# bundle against this value, which only a public key passes.
+#
+# Narrow on purpose: this one rule, this one path, a member named exactly "key", the base64
+# of 32 bytes. Every other rule still reads the file, and the same value anywhere else in the
+# repository is still a finding. tools/scanners/gitleaks-selftest.sh proves it with the real
+# gitleaks, in the Secret scan job, before the scan.
+[[allowlists]]
+description = "Public signing key in a publisher record"
+targetRules = ["generic-api-key"]
+condition = "AND"
+paths = ['''^publishers/[a-z0-9-]{1,39}\.json$''']
+regexTarget = "match"
+regexes = ['''^key"\s*:\s*"[A-Za-z0-9+/]{43}="$''']

@@ -106,7 +106,14 @@ core's `main` has a newer one.
 ## Security — Secret scan, Dependency audit, Workflow lint
 
 - **Secret scan**: gitleaks over the pull request's commits (base..head), or the whole
-  history on `main`. Any finding fails.
+  history on `main`. Any finding fails. `.gitleaks.toml` has one allowlist entry: the `key`
+  member of `publishers/<login>.json`, where a publisher's public signing key belongs. The
+  default `generic-api-key` rule reports about nineteen random keys in twenty there, for
+  their shape alone. The entry is for that rule, that path, a member named exactly `key` and
+  the base64 of 32 bytes; every other rule still reads the file, and the same value anywhere
+  else is still a finding (a submission folder is scanned by its absolute path, so the entry
+  never applies inside one). `tools/scanners/gitleaks-selftest.sh` proves this with the real
+  gitleaks before the job scans, and fails the job if the entry lets more through.
 - **Dependency audit**: `pip-audit --strict` on every `tools/requirements*.txt`; Bandit on
   `tools/` (medium severity and confidence and above); OSV-Scanner on `tools/`. Any finding
   fails, except those accepted in `tools/osv-scanner.toml`, each with a reason and an expiry
@@ -238,6 +245,12 @@ index did not change (`--changed-flag`).
   proven to be the exact file PyPI serves for the version and hash pinned in
   `requirements.txt`, and OSV-Scanner checks the pins for known vulnerabilities. Its code is
   not read by gitleaks, Bandit, Semgrep, ClamAV or the obfuscation rules.
+- **A private key pasted as the public one.** Both halves of a signing key are 32 bytes in
+  base64, so no secret scanner tells them apart, and the Secret scan lets that shape through
+  in a publisher record. When the pull request carries a bundle signed with that key, the
+  Submission rules recognise the mistake and say so. A record that sets a key with no signed
+  bundle yet is not checked this way. Either way the key is public from the push on: the
+  author makes a new pair.
 - **Fork branch names are the author's.** The check-run lookup filters on the pull
   request's head repository and branch, both reported by GitHub; a second pull request
   from another fork with the same branch name is told apart by the head repository only.

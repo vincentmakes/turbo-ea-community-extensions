@@ -4,13 +4,19 @@ Runs Bandit and Semgrep (installed from requirements-scan.txt, as in CI) with ex
 settings of tools/scanners/scan-submission.sh. Skipped where they are not installed.
 """
 
+import base64
 import os
 import re
 import shutil
 import subprocess
+import tomllib
 from pathlib import Path
 
 import pytest
+from conftest import keypair
+
+from community.limits import PUBLISHER_RE
+from community.records import public_key_problem
 
 ROOT = Path(__file__).resolve().parent.parent
 SCRIPT = (ROOT / "tools" / "scanners" / "scan-submission.sh").read_text()
@@ -252,3 +258,123 @@ def test_bandit_runs_on_a_submission_with_many_python_files(tmp_path):
     r = run_scan(str(ROOT), str(submission), path=f"{bindir}:{os.environ['PATH']}")
     assert r.returncode == 0, r.stdout + r.stderr
     assert "bandit" in log.read_text().split()
+
+
+# --- gitleaks: the publisher-key entry of .gitleaks.toml -----------------------------------
+
+GITLEAKS_TOML = (ROOT / ".gitleaks.toml").read_text()
+GITLEAKS_CONFIG = tomllib.loads(GITLEAKS_TOML)
+SELFTEST = ROOT / "tools" / "scanners" / "gitleaks-selftest.sh"
+gitleaks = pytest.mark.skipif(shutil.which("gitleaks") is None, reason="gitleaks not installed")
+
+
+def test_gitleaks_extends_the_default_rules_and_replaces_none():
+    assert GITLEAKS_CONFIG["extend"] == {"useDefault": True}
+    assert "rules" not in GITLEAKS_CONFIG and "allowlist" not in GITLEAKS_CONFIG
+
+
+def test_gitleaks_has_one_allowlist_entry_and_it_is_the_narrow_one():
+    (entry,) = GITLEAKS_CONFIG["allowlists"]
+    assert set(entry) == {
+        "description",
+        "targetRules",
+        "condition",
+        "paths",
+        "regexTarget",
+        "regexes",
+    }
+    assert entry["targetRules"] == ["generic-api-key"]
+    assert entry["condition"] == "AND"  # the path and the value, never either alone
+    assert entry["regexTarget"] == "match"  # the member's name is part of what is compared
+    assert len(entry["paths"]) == 1 and len(entry["regexes"]) == 1
+
+
+def test_gitleaks_entry_covers_publisher_records_only():
+    (entry,) = GITLEAKS_CONFIG["allowlists"]
+    path = re.compile(entry["paths"][0])
+    assert path.pattern.startswith("^publishers/") and path.pattern.endswith(r"\.json$")
+    for login in ("a", "alice", "a-1", "corentinlabs", "x" * 39):
+        assert PUBLISHER_RE.fullmatch(login) and path.search(f"publishers/{login}.json"), login
+    for other in (
+        "alice.json",
+        "publishers/Alice.json",
+        "publishers/alice.txt",
+        "publishers/alice.json.bak",
+        "publishers/team/alice.json",
+        "publishers/" + "x" * 40 + ".json",
+        "tools/publishers/alice.json",
+        "extensions/alice/publishers/alice.json",
+        "/tmp/scan/submission/publishers/alice.json",
+    ):
+        assert not path.search(other), other
+
+
+def test_gitleaks_entry_covers_a_key_member_holding_a_public_key_only():
+    (entry,) = GITLEAKS_CONFIG["allowlists"]
+    value = re.compile(entry["regexes"][0])
+    private, public = keypair()
+    assert public_key_problem(public) is None
+    # gitleaks compares what the rule matched: from the member's name to the closing quote.
+    for match in (f'key": "{public}"', f'key":"{public}"', f'key" : "{public}"'):
+        assert value.search(match), match
+    longer = base64.b64encode(bytes(64)).decode()
+    for match in (
+        f'private_key": "{public}"',
+        f'api_key": "{public}"',
+        f'key_backup": "{public}"',
+        f'key": "{public}", "private_key": "{private}"',
+        f'key": "{public[:-1]}"',
+        f'key": "{public}{public}"',
+        f'key": "{longer}"',
+        f'key": "{bytes(32).hex()}"',
+        f"key = {public}",
+    ):
+        assert not value.search(match), match
+
+
+def test_secret_scan_job_proves_the_entry_before_it_scans():
+    text = (ROOT / ".github" / "workflows" / "security.yml").read_text()
+    selftest = text.index("bash tools/scanners/gitleaks-selftest.sh .")
+    assert text.index("install-go-tools.sh gitleaks") < selftest < text.index("gitleaks git .")
+    assert selftest < text.index("\n  dependencies:")  # in the Secret scan job
+
+
+def test_gitleaks_selftest_scans_as_the_jobs_do():
+    selftest = SELFTEST.read_text()
+    assert os.access(SELFTEST, os.X_OK)
+    # The submission scan's own options, so the self-test's folder scan is that scan.
+    for option in ("--max-archive-depth 3", "--ignore-gitleaks-allow", "--gitleaks-ignore-path"):
+        assert option in SCRIPT and option in selftest, option
+    assert 'gitleaks dir "$target"' in SCRIPT and 'scratch="$(mktemp -d)"' in SCRIPT
+    # No key-shaped value in the file: the Secret scan reads this file too.
+    assert not re.search(r"[A-Za-z0-9+/]{43}=", selftest)
+
+
+def run_selftest(checkout):
+    return subprocess.run(
+        ["bash", str(SELFTEST), str(checkout)], capture_output=True, text=True, timeout=300
+    )
+
+
+@gitleaks
+def test_gitleaks_selftest_passes_with_the_committed_configuration():
+    r = run_selftest(ROOT)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "checks passed" in r.stdout
+
+
+@gitleaks
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        ("[[allowlists]]", "[[ignored]]"),
+        ("^publishers/", "publishers/"),
+        ("^key", "key"),
+    ],
+    ids=["no-entry", "any-folder", "any-member"],
+)
+def test_gitleaks_selftest_fails_without_the_entry_and_with_a_wider_one(tmp_path, old, new):
+    assert GITLEAKS_TOML.count(old) == 1
+    (tmp_path / ".gitleaks.toml").write_text(GITLEAKS_TOML.replace(old, new))
+    r = run_selftest(tmp_path)
+    assert r.returncode == 1 and "::error::gitleaks self-test" in r.stdout, r.stdout + r.stderr

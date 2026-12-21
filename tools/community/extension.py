@@ -433,6 +433,24 @@ def verify_signed_bundle(
     return manifest, manifest_bytes, payload, problems
 
 
+def _recorded_key_is_private(
+    manifest_bytes: bytes, members: dict[str, bytes], recorded: str
+) -> bool:
+    """Whether the bundle verifies against the public half of ``recorded`` read as a private
+    key: the author put TEAX_PRIVATE_KEY in the publisher record. Both halves are 32 bytes in
+    base64, so nothing else tells them apart (no secret scanner can)."""
+    signature = members.get("manifest.sig")
+    if not manifest_bytes or signature is None:
+        return False
+    try:
+        derived = teaxlib.public_key_of(recorded)
+    except Exception:  # noqa: BLE001 - not a usable private key: then it is not this mistake
+        return False
+    return teaxlib.verify_signature(
+        manifest_bytes, signature.decode("ascii", errors="replace").strip(), derived
+    )
+
+
 def _code_problems(
     ext: Extension, publisher: Publisher | None, package_index: PackageIndex | None
 ) -> list[str]:
@@ -451,10 +469,17 @@ def _code_problems(
         return problems + [
             f"{ext.bundle_rel} is {len(data)} bytes (at most {human_bytes(MAX_CODE_BUNDLE_BYTES)})"
         ]
-    manifest, _raw, payload, bundle_problems = verify_signed_bundle(
+    manifest, raw, payload, bundle_problems = verify_signed_bundle(
         data, publisher.key, ext.bundle_rel
     )
     problems += bundle_problems
+    if manifest is None and _recorded_key_is_private(raw, payload, publisher.key):
+        problems.append(
+            f'publishers/{ext.login}.json: "key" holds your PRIVATE signing key (this bundle '
+            "is signed with it). It became public when it was pushed: never use it again. "
+            "Create a new pair (python tools/teax.py keygen), record its TEAX_PUBLIC_KEY, "
+            "and sign the bundle with the new private key"
+        )
     if manifest is None or bundle_problems:
         return problems
     if manifest.get("key") != ext.key or manifest.get("version") != ext.version:

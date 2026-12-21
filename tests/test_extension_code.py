@@ -77,6 +77,20 @@ def test_swapped_publisher_key_is_refused(tmp_path, keys):
     assert any("signature does not verify" in p for p in check(ext, alice_pub))
 
 
+def test_private_key_in_the_publisher_record_is_named(tmp_path, keys):
+    # Both halves are 32 bytes in base64 and the secret scan lets that shape through in a
+    # publisher record, so this is where the mistake is told apart and named.
+    priv, pub = keys
+    ext = make_code_extension(tmp_path, "alice", priv)
+    problems = check(ext, priv)
+    assert any("signature does not verify" in p for p in problems)
+    assert any("PRIVATE signing key" in p and "publishers/alice.json" in p for p in problems)
+    # An unrelated wrong key, public or private, is only a signature that does not verify.
+    for other in keypair():
+        assert not any("PRIVATE" in p for p in check(ext, other))
+    assert check(ext, pub) == []
+
+
 def test_publisher_without_key_is_refused(tmp_path, keys):
     priv, _ = keys
     ext = make_code_extension(tmp_path, "alice", priv)

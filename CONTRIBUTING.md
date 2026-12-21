@@ -165,6 +165,8 @@ administrators see the new version on the Installed tab.
    ```
 
    Put the printed `TEAX_PUBLIC_KEY` value in `publishers/<your login>.json` as `key`.
+   Only that one: the two values look alike, and a `TEAX_PRIVATE_KEY` pushed to GitHub is
+   public for good. If it happens, create a new pair and never use the old one.
 2. Create `extensions/<your login>/<name>/` with the key `local-<your login>--<name>`. A
    complete example built from Turbo EA's `local-hello` sample is in
    [`tests/fixtures/code-example/`](tests/fixtures/code-example/), and a connector that uses
