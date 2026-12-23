@@ -1,7 +1,7 @@
 {
   "format": "turbo-ea-community-extensions-index",
   "format_version": 1,
-  "generated_at": "2026-12-19T08:56:07Z",
+  "generated_at": "2026-12-23T20:58:47Z",
   "extensions": [
     {
       "key": "community-vincentmakes--cloud-principles",
@@ -19,6 +19,23 @@
       "size": 5045,
       "published_at": "2026-12-19T08:56:07Z",
       "publisher_key": null
+    },
+    {
+      "key": "local-corentinlabs--panorama-wide",
+      "tier": "code",
+      "publisher": "corentinlabs",
+      "name": "Panorama Wide",
+      "summary": "The whole landscape on one screen, cards moved by drag and drop, full-screen cards and larger reports.",
+      "description": "See a whole landscape on one screen, give your reports and your cards the full width of the page, and correct the map by hand. Everything is stored in Turbo EA itself: no extra table, no outside service.\n\nTHE PANORAMA REPORT (menu Reports)\n- Shows any card type as blocks placed on the page, or as a capability map in columns.\n- Arranges the cards by their own hierarchy, by a related card type or by an attribute, on several levels, with an optional grouping in bands.\n- Moves cards by hand: drag a card to another block and its link is replaced; drop it among the cards not placed and its link is removed. Each change can be undone, and needs the usual rights.\n- Places, orders, sizes and colours the blocks; colours the cards by attribute, subtype, tag or number of linked cards.\n- Time travel, search and filters.\n- Full screen with zoom, whole map fitted to the page, table view, SVG export and print.\n- Saves its settings as a saved report, to share like the others.\n\nWIDER CARDS\n- A full-screen view lays the sections of a card out in columns, on the card page and in the side panel.\n\nLARGER REPORTS\n- One button gives the whole page to the portfolios, the capability map, the lifecycle, the dependencies, the costs, the end of life and the data quality.\n- The dependency tree also gets a full-screen button.\n\nAvailable in the ten languages of Turbo EA, in light and dark themes. Works in the browser only: it adds no server code and asks for no special access.",
+      "version": "1.0.0",
+      "core_min": "2.247.0",
+      "capabilities": [
+        "frontend"
+      ],
+      "sha256": "156083ffaef523ab61eaf58a30091b3f1a9ce58bc3aa530309eaf009284182b4",
+      "size": 253138,
+      "published_at": "2026-12-23T20:58:47Z",
+      "publisher_key": "dTiIuQKZvW/MuPYfrZdxmABiO/T6cV++8Hprj70nqpM="
     }
   ],
   "revoked": [],
