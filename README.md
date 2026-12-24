@@ -16,7 +16,8 @@ instances read the published list and let an administrator install from it.
 |---|---|---|
 | Key | `community-<publisher>--<name>` | `local-<publisher>--<name>` |
 | What it may contain | Content-pack data (card types, relation types, principles, regulations, tags, cards, relations…) and extra card fields of built-in field types. No code, no calculations, no surveys, no logo. | Anything a Turbo EA extension can contain: backend code, UI code, every SDK grant, jobs, outbound HTTP, secrets, every content sheet, a logo. |
-| Who signs the bundle | This repository's pipeline, with the community key, after a 48-hour wait | The publisher, with their own key, on their own machine |
+| Who signs the bundle | This repository's pipeline, with the community key | The publisher, with their own key, on their own machine |
+| When it is listed | 48 hours after the merge for a first version, 24 hours for an update ([exceptions](CONTRIBUTING.md#the-wait-before-publishing)) | The same |
 | What an instance needs | Nothing beyond a Turbo EA release that ships the community public key | The operator adds the publisher's public key to `EXTENSION_LOCAL_PUBLIC_KEYS` |
 | How Turbo EA applies it | Append-only: it never changes a row that already exists, and the pack's links (relations, tags, child cards) may only point at what the same pack version creates. Added card fields are `comm_…`, never required and never count in data quality; principles arrive inactive and regulations disabled until an administrator switches them on; updates send users no notification | Like any self-built extension |
 
@@ -82,7 +83,8 @@ or remove it by itself: the administrator decides.
 
 See [CONTRIBUTING.md](CONTRIBUTING.md). In short: open a pull request that adds
 `extensions/<your login>/<name>/` and `publishers/<your login>.json`; if every check passes,
-it is merged automatically, and a data extension is published 48 hours later.
+it is merged automatically, and an extension of either kind is published 48 hours later (an
+update usually 24 hours later, see [the wait](CONTRIBUTING.md#the-wait-before-publishing)).
 
 ## Repository layout
 

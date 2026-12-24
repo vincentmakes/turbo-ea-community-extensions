@@ -95,7 +95,8 @@ new versions until that operator updates the key they trust; tell them in your c
 5. Add `publishers/<your login>.json` (first submission only).
 6. Open the pull request against `main`. The checks report every problem at once in the
    job summary of **Submission rules**.
-7. When all checks are green, the pull request is merged. 48 hours after the merge, the
+7. When all checks are green, the pull request is merged. 48 hours after the merge (usually
+   24 for an update, see [The wait before publishing](#the-wait-before-publishing)), the
    publishing job signs the bundle and lists it.
 
 ## What a data extension may do
@@ -202,9 +203,10 @@ administrators see the new version on the Installed tab.
    most 20 dependency wheels per bundle. The checks compare every byte with PyPI and run
    OSV-Scanner on the pins; **they do not scan the code inside dependency wheels**: what is
    proven is that each wheel is the file PyPI serves for that pinned version and hash.
-5. Open the pull request. When the checks pass it is merged, and the next hourly publishing
-   run lists it (the 48-hour wait applies here too). Instances still install it only after
-   their operator trusts your key.
+5. Open the pull request. When the checks pass it is merged, and the first hourly publishing
+   run after the wait lists it: 48 hours for a first version, usually 24 for an update, as for
+   a data extension (see [The wait before publishing](#the-wait-before-publishing)). Instances
+   still install it only after their operator trusts your key.
 
 A logo is a PNG, JPEG or WebP file (its first bytes must say so). **SVG files are not
 accepted** anywhere in a submission, logo included: an SVG is a document that can carry
@@ -271,7 +273,8 @@ Structure and size
 Change the files, raise `version` (any change to a merged extension needs a strictly higher
 version: a merged version is never changed), add the `CHANGELOG.md` entry, re-sign the
 bundle for an author-signed extension, and open a pull request from the same account. The
-previous version stays listed until the new one has waited its 48 hours.
+previous version stays listed until the new one has waited: 24 hours, or 48 in the cases
+listed in [The wait before publishing](#the-wait-before-publishing).
 
 ## How a pull request is checked
 
@@ -281,11 +284,23 @@ fails; update your branch. A passed run is valid for 24 hours, and only until `m
 its tools, workflows, scanner rules or `revoked.json`: after that the auto-merge job asks
 for a fresh run. To re-run the checks, push a commit or close and reopen the pull request.
 
-## The 48-hour wait
+## The wait before publishing
 
-A version is listed only when the last change to its folder on `main` is at least 48 hours
-old. The time is the merge commit's committer date, which GitHub sets when it merges; it
-gives the owner and other users a window to report and revoke a harmful listing before any
-instance can see it. A revocation reaches the index at once (a change to `revoked.json`
-starts the publisher); instances then stop offering the listing and flag installed copies,
-and their administrators decide whether to disable or uninstall them.
+A version, of a data or an author-signed extension, is listed only when the last change to its
+folder on `main` is old enough:
+
+- **48 hours** for a first version. A new version of an extension that is not listed at that
+  time, for example because its listing was revoked, counts as a first version.
+- **24 hours** for an update of a listed extension.
+- **48 hours** again for an update that adds a capability or a grant, changes
+  `backend/requirements.txt` or is signed with another key, when a version of the extension
+  was revoked, or when the update cannot be compared with the listed version. An update
+  reaches instances that already trust the publisher, so one that asks for more, or that gives
+  a reason for doubt, gets the full window.
+
+The time is the merge commit's committer date, which GitHub sets when it merges; the wait
+gives the owner and other users a window to report and revoke a harmful version before any
+instance can see it. The publishing job names the wait that applies to each version it holds
+back, and the reason when an update waits 48 hours. A revocation reaches the index at once (a
+change to `revoked.json` starts the publisher); instances then stop offering the listing and
+flag installed copies, and their administrators decide whether to disable or uninstall them.

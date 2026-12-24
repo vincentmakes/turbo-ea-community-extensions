@@ -231,11 +231,31 @@ does can stall a revocation:
 
 For each new version:
 
-1. The newest first-parent commit of `main` that touched the folder must be at least 48
-   hours old by its **committer** date. GitHub sets the committer date when it squash-merges;
-   an author date is whatever the submitter's git said (`git commit --date`), so it is never
-   used. Following first parents only keeps the commits of any merged side branch, whose
-   dates their author chose, out of the calculation.
+1. The newest first-parent commit of `main` that touched the folder must be old enough by its
+   **committer** date. GitHub sets the committer date when it squash-merges; an author date is
+   whatever the submitter's git said (`git commit --date`), so it is never used. Following
+   first parents only keeps the commits of any merged side branch, whose dates their author
+   chose, out of the calculation. The wait is the same for data and author-signed extensions:
+
+   | Version | Wait |
+   |---|---|
+   | A first version, or any version of a key the index does not hold (never listed, or dropped by a revocation) | 48 hours |
+   | An update of a listed extension | 24 hours |
+   | An update when `revoked.json` names its key, with any version | 48 hours |
+   | An update that adds an entry to `capabilities` in `extension.json` | 48 hours |
+   | An update of an author-signed extension whose publisher key differs from the listed `publisher_key`, or is missing | 48 hours |
+   | An update that adds an entry to `grants` in `extension.json` | 48 hours |
+   | An update that adds, changes or removes `backend/requirements.txt`, which pins every third-party wheel by hash | 48 hours |
+   | An update that cannot be compared: its capabilities or grants are not lists of strings, or the listed bundle is not on `dist` with its recorded hash, does not open safely, or holds no manifest for the listed key and version | 48 hours |
+
+   The wait is the only window to revoke a harmful version that was merged automatically. An
+   update reaches instances that already trust the publisher, so one that asks for more, or
+   that gives a reason for doubt, gets the full window. The reference is always the listed
+   version, not the previous one on `main`: capabilities and key come from its index entry,
+   grants and the hash of `backend/requirements.txt` from the signed manifest in its bundle.
+   The notice of a waiting version names the wait and, for an update held for 48 hours, the
+   first reason that applies. When phase 1 dropped the entry because its bundle is missing or
+   changed on `dist`, the next version waits as a first version.
 2. The folder must pass every validator again (the extension and wheel rules, including the
    20-wheel cap, before any PyPI lookup), the name must not be taken by an earlier listing,
    and the publisher must be under the listing cap.
@@ -294,6 +314,10 @@ index did not change (`--changed-flag`).
   (read-only token, no secret), including the scanners that decide whether a submission
   passes. The required checks test it for known advisories and that the test suite passes, not
   for a malicious release.
+- **The shorter wait of an update catches a declared widening only.** Within what the listed
+  version already declared, an update of an author-signed extension can replace all of its
+  code, or ship a wheel that version pinned but left out, and the content of a data extension
+  can grow; each is listed after 24 hours.
 - **Dependency wheels are not scanned.** A third-party wheel in an author-signed bundle is
   proven to be the exact file PyPI serves for the version and hash pinned in
   `requirements.txt`, and OSV-Scanner checks the pins for known vulnerabilities. Its code is
