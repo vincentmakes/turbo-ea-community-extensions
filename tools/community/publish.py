@@ -9,13 +9,16 @@ A run has two phases, and ``publish.yml`` pushes after each:
    out even when no new version can be processed.
 2. **New versions** (budgeted): a version already listed is immutable and is never validated
    or looked up again. Each folder on ``main`` whose version is not listed yet is a
-   candidate when its newest first-parent commit on ``main`` is at least 48 hours old by its
+   candidate when its newest first-parent commit on ``main`` is old enough by its
    **committer** date (GitHub sets it when it squash-merges; the author date is whatever the
-   submitter's git said, so it is never used). Candidates are taken oldest first until the
-   time budget is spent; the rest wait for the next run. Each one must pass every validator,
-   its listing name must not belong to another listing, the publisher must be under the
-   listing cap, and the index must have room (listed entries are never dropped for a new
-   one).
+   submitter's git said, so it is never used). Old enough is 48 hours for a first version and
+   24 hours for an update of a listed extension. An update waits the 48 hours too when it
+   adds a capability or a grant, changes its backend dependencies or is signed with another
+   key, when a version of the extension was revoked, and when it cannot be compared with the
+   listed version (``_wait_for``). Candidates are taken oldest first until the time budget is
+   spent; the rest wait for the next run. Each one must pass every validator, its listing name
+   must not belong to another listing, the publisher must be under the listing cap, and the
+   index must have room (listed entries are never dropped for a new one).
 
 Failures are of two kinds. One extension that cannot be built (a bundle that does not verify,
 an immutable file with new bytes, an unexpected exception while handling it) is *skipped*:
@@ -38,6 +41,7 @@ import io
 import json
 import os
 import shutil
+import stat
 import subprocess  # nosec B404
 import tempfile
 import time
@@ -49,6 +53,7 @@ from typing import Any
 
 from community import teaxlib
 from community.antispam import _name_key
+from community.archive import read_zip
 from community.extension import Extension, parse_key, validate_extension, verify_signed_bundle
 from community.limits import (
     COMMUNITY_KEY_ID,
@@ -61,6 +66,7 @@ from community.limits import (
     PUBLISH_DELAY_SECONDS,
     PUBLISHER_RE,
     TIER_DATA,
+    UPDATE_DELAY_SECONDS,
     VERSION_RE,
     human_bytes,
 )
@@ -82,6 +88,9 @@ DATA_BUNDLE_FILES = ("extension.json", "CHANGELOG.md", "LICENSE", "README.md")
 #: version is bounded too (at most 21 wheels, 30 s per PyPI lookup), and the job timeout is
 #: 30 minutes, so the run ends, and pushes, before the job can be cut off.
 BUDGET_SECONDS = 15 * 60
+#: Where an author-signed extension pins its third-party wheels, in the folder and the bundle.
+REQUIREMENTS = "backend/requirements.txt"
+NOT_COMPARABLE = "the listed version cannot be compared"
 
 
 def iso(ts: datetime) -> str:
@@ -354,6 +363,10 @@ class _Revoked:
     def version(self, key: str, version: str, login: str) -> bool:
         return is_revoked(self.data, key, version, login)
 
+    def names(self, key: str) -> bool:
+        """Whether any version of ``key`` was revoked, listed or not."""
+        return any(e["key"] == key for e in self.data["revoked"])
+
 
 def _load_revocations(repo_dir: Path, result: Result) -> _Revoked | None:
     path = repo_dir / "revoked.json"
@@ -433,8 +446,8 @@ def _write_index(
     return index, True
 
 
-def _quick_manifest(path: Path) -> tuple[str, str] | None:
-    """(key, version) from extension.json without validating anything else."""
+def _quick_manifest(path: Path) -> tuple[str, str, dict[str, Any]] | None:
+    """(key, version, manifest) from extension.json without validating anything else."""
     try:
         data = loads_strict((path / "extension.json").read_bytes(), "extension.json")
     except (OSError, JSONProblemError):
@@ -443,12 +456,143 @@ def _quick_manifest(path: Path) -> tuple[str, str] | None:
         return None
     key, version = data.get("key"), data.get("version")
     if isinstance(key, str) and isinstance(version, str) and VERSION_RE.fullmatch(version):
-        return (key, version) if parse_key(key) else None
+        return (key, version, data) if parse_key(key) else None
     return None
+
+
+def _strings(value: Any) -> set[str] | None:
+    """The items of a list that holds only strings, else None."""
+    if not isinstance(value, list) or not all(isinstance(v, str) for v in value):
+        return None
+    return set(value)
+
+
+def _declared_reason(
+    listed: dict[str, Any],
+    key: str,
+    manifest: dict[str, Any],
+    publisher: Publisher,
+    revoked: _Revoked,
+) -> str:
+    """Why an update gets the long wait, from the index and ``main`` alone, or ""."""
+    if revoked.names(key):
+        return "a version of this extension was revoked"
+    wanted, current = _strings(manifest.get("capabilities")), _strings(listed.get("capabilities"))
+    if not wanted or current is None:
+        return "the capabilities of this update cannot be compared"
+    if not wanted <= current:
+        return "this update adds a capability"
+    # What _entry() would record: a data bundle is signed by this repository, so the key of a
+    # publisher who also ships author-signed extensions says nothing about it.
+    parsed = parse_key(key)
+    is_data = parsed is not None and parsed[0] == TIER_DATA
+    signer = None if is_data else publisher.key
+    if signer != listed.get("publisher_key"):
+        return "the signing key differs from the listed one"
+    if signer is None and not is_data:
+        return "there is no signing key to compare"
+    return ""
+
+
+def _listed_manifest(dist_dir: Path, listed: dict[str, Any]) -> dict[str, Any] | None:
+    """The manifest of the listed bundle on dist, None when it is not the one the entry names."""
+    key, version = listed["key"], listed["version"]
+    path = dist_dir / "bundles" / key / f"{key}-{version}.teax"
+    data = path.read_bytes()
+    if _sha256(data) != listed.get("sha256"):
+        return None
+    members, problems = read_zip(
+        data, path.name, nested_ok=lambda n: n.startswith("wheels/") and n.endswith(".whl")
+    )
+    if problems or "manifest.json" not in members:
+        return None
+    manifest = loads_strict(members["manifest.json"], "manifest.json")
+    if not isinstance(manifest, dict) or not isinstance(manifest.get("files"), dict):
+        return None
+    if manifest.get("key") != key or manifest.get("version") != version:
+        return None
+    return manifest
+
+
+def _grants(manifest: dict[str, Any]) -> set[str] | None:
+    """The declared grants (none when missing or null), None when they are not strings."""
+    grants = manifest.get("grants")
+    return set() if grants is None else _strings(grants)
+
+
+def _requirements_sha256(ext_dir: Path) -> str:
+    """The hash of the folder's dependency pins, "" when it has none."""
+    path = ext_dir / REQUIREMENTS
+    try:
+        mode = path.lstat().st_mode
+    except (FileNotFoundError, NotADirectoryError):
+        return ""
+    if not stat.S_ISREG(mode):
+        raise OSError(f"{REQUIREMENTS} is not a regular file")
+    return _sha256(path.read_bytes())
+
+
+def _bundle_reason(
+    listed: dict[str, Any], manifest: dict[str, Any], ext_dir: Path, dist_dir: Path
+) -> str:
+    """Why an update gets the long wait, from the signed manifest of the listed bundle, or ""."""
+    try:
+        reference = _listed_manifest(dist_dir, listed)
+        if reference is None:
+            return NOT_COMPARABLE
+        wanted, current = _grants(manifest), _grants(reference)
+        if current is None:
+            return NOT_COMPARABLE
+        if wanted is None:
+            return "the grants of this update cannot be compared"
+        if not wanted <= current:
+            return "this update adds a grant"
+        # teax records {member: sha256} for every file but the manifest and its signature.
+        # Every third-party wheel is pinned by hash in this file (wheel.py), so the same bytes
+        # mean that no dependency can come that the listed version did not already pin.
+        if _requirements_sha256(ext_dir) != reference["files"].get(REQUIREMENTS, ""):
+            return "this update changes the backend dependencies"
+    except Exception:  # noqa: BLE001 - whatever cannot be read gets the long wait
+        return NOT_COMPARABLE
+    return ""
+
+
+def _wait_for(
+    listed: dict[str, Any] | None,
+    key: str,
+    manifest: dict[str, Any],
+    publisher: Publisher,
+    revoked: _Revoked,
+    ext_dir: Path,
+    dist_dir: Path,
+    age: int,
+) -> tuple[int, str]:
+    """(seconds a version waits on main, why an update gets the long wait or "").
+
+    ``listed`` is the entry the index holds for ``key`` after phase 1, so an extension that
+    was never listed, or that a revocation dropped, waits like a first version. An update gets
+    the short wait only when none of these reasons applies; the first one found is given:
+
+    1. a version of the extension was revoked;
+    2. a capability the listed entry does not have, or capabilities that cannot be read;
+    3. another signing key than the listed one, or none for an author-signed extension;
+    4. a listed bundle that cannot be read;
+    5. a grant the listed bundle does not have, or grants that cannot be read;
+    6. dependency pins (``backend/requirements.txt``) other than the listed bundle's.
+
+    The bundle is opened only for 4 to 6, and not at all once the long wait is over.
+    """
+    if listed is None or age >= PUBLISH_DELAY_SECONDS:
+        return PUBLISH_DELAY_SECONDS, ""
+    reason = _declared_reason(listed, key, manifest, publisher, revoked) or _bundle_reason(
+        listed, manifest, ext_dir, dist_dir
+    )
+    return (PUBLISH_DELAY_SECONDS, reason) if reason else (UPDATE_DELAY_SECONDS, "")
 
 
 def _candidates(
     repo_dir: Path,
+    dist_dir: Path,
     entries: dict[str, dict[str, Any]],
     revoked: _Revoked,
     publishers: dict[str, Publisher | None],
@@ -478,7 +622,7 @@ def _candidates(
             if quick is None:
                 result.notices.append(f"{rel}: skipped (no readable key and version)")
                 continue
-            key, version = quick
+            key, version, manifest = quick
             listed = entries.get(key)
             if listed is not None and listed.get("version") == version:
                 continue  # already published: immutable, never re-validated
@@ -489,10 +633,14 @@ def _candidates(
             if change is None:
                 continue
             age = int(now.timestamp()) - change[1]
-            if age < PUBLISH_DELAY_SECONDS:
+            wait, reason = _wait_for(
+                listed, key, manifest, publisher, revoked, ext_dir, dist_dir, age
+            )
+            if age < wait:
+                because = f"; {reason}" if reason else ""
                 result.notices.append(
                     f"{key} {version}: waiting ({age // 3600} h of the "
-                    f"{PUBLISH_DELAY_SECONDS // 3600} h since the last change on main)"
+                    f"{wait // 3600} h since the last change on main{because})"
                 )
                 continue
             out.append(Candidate(login, ext_dir.name, ext_dir, publisher, key, version, change[1]))
@@ -550,7 +698,7 @@ def _publish(
     per_publisher: dict[str, int] = {}
     for e in entries.values():
         per_publisher[e["publisher"]] = per_publisher.get(e["publisher"], 0) + 1
-    candidates = _candidates(repo_dir, entries, revoked, publishers, now, result)
+    candidates = _candidates(repo_dir, dist_dir, entries, revoked, publishers, now, result)
     for i, c in enumerate(candidates):
         if clock() - started > budget_seconds:
             waiting = ", ".join(f"{x.key} {x.version}" for x in candidates[i:])

@@ -24,8 +24,12 @@ because of a revocation: the administrator decides.
 - A pull request is merged without a person only when it changes nothing but its author's
   own extension folder and publisher record, comes from the GitHub account recorded for that
   publisher, and passed every required check on the exact commit that is merged.
-- A data extension's bundle contains only data, was signed by this repository's pipeline
-  from the files on `main`, and was listed only after those files sat on `main` for 48 hours.
+- A data extension's bundle contains only data and was signed by this repository's pipeline
+  from the files on `main`.
+- A version of either kind of extension is listed only after its files sat on `main` for 48
+  hours, or for 24 hours when it is an update of a listed extension that adds no capability or
+  grant, keeps its backend dependency pins and the listed signing key, and has no revoked
+  version. An update that cannot be compared with the listed version waits 48 hours.
 - An author-signed bundle verifies against the publisher's recorded key, and every file in
   it is the committed source (wheels: every `.py` byte-equal to the committed source, or a
   third-party wheel byte-equal to the file PyPI publishes).

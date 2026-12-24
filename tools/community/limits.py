@@ -84,7 +84,15 @@ ENTROPY_FLOOR_BYTES = 1024
 
 # --- publishing --------------------------------------------------------------------------
 
+# How long a version stays on main before it is listed: the only window in which a harmful
+# one that was merged automatically can be revoked before any instance sees it.
 PUBLISH_DELAY_SECONDS = 48 * 3600
+# An update of a listed extension waits less, because its publisher is known. It still waits:
+# an update is also how a stolen account or signing key would strike. One that adds a
+# capability or a grant, changes its backend dependencies or is signed with another key, one of
+# an extension with a revoked version, and one that cannot be compared with the listed version
+# get the full wait (_wait_for in publish.py).
+UPDATE_DELAY_SECONDS = 24 * 3600
 COMMUNITY_KEY_ID = "community-1"
 INDEX_FORMAT = "turbo-ea-community-extensions-index"
 INDEX_FORMAT_VERSION = 1

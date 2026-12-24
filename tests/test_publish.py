@@ -1,8 +1,11 @@
+import hashlib
+import io
 import json
 import os
 import shutil
 import subprocess
 import sys
+import zipfile
 from datetime import timedelta
 from pathlib import Path
 
@@ -10,17 +13,25 @@ import pytest
 from conftest import (
     NOW,
     FakePyPI,
+    bundle_members,
     keypair,
     make_code_extension,
     make_data_extension,
+    own_wheel,
     set_manifest,
+    sign_code_extension,
     write_publisher,
+    write_zip,
 )
 
-from community.publish import publish
+from community.publish import _bundle_reason, _declared_reason, _Revoked, publish
+from community.records import Publisher
 from community.teaxlib import TEAX_PATH
 
 WAIT = timedelta(hours=48)
+UPDATE_WAIT = timedelta(hours=24)
+HOUR = timedelta(hours=1)
+MERGED = NOW + timedelta(days=1)  # when the updates below are merged
 
 
 def git(repo, *args, when=None, author_when=None):
@@ -109,8 +120,6 @@ def test_data_extension_published_after_the_wait_and_verifies(world):
     assert entry["capabilities"] == ["content"] and len(entry["summary"]) <= 160
     bundle = world[1] / "bundles" / entry["key"] / f"{entry['key']}-1.0.0.teax"
     data = bundle.read_bytes()
-    import hashlib
-
     assert entry["sha256"] == hashlib.sha256(data).hexdigest() and entry["size"] == len(data)
     check = teax_verify(bundle, world[2][1])
     assert check.returncode == 0, check.stderr
@@ -616,3 +625,459 @@ def test_data_bundle_over_cores_catalogue_cap_is_not_listed(world, monkeypatch):
     assert index(world)["extensions"] == []
     assert any("at most 100 bytes" in s for s in result.skipped)
     assert not list(world[1].rglob("*.teax"))
+
+
+# --- the wait: 48 hours for a first version, 24 for an update that does not widen it --------
+
+DATA_KEY = "community-alice--cloud-principles"
+CODE_KEY = "local-bob--hello"
+HELD = "h of the 48 h since the last change on main; "
+METAMODEL = {
+    "field_sections": [
+        {
+            "card_type": "Application",
+            "section": "Cloud",
+            "fields": [{"key": "comm_cloud_note", "label": "Cloud note", "type": "text"}],
+        }
+    ]
+}
+
+
+def merge_update(world, ext, private=None, **changes):
+    """Merge version 1.1.0 of ``ext`` at MERGED, signed again when ``private`` is given."""
+    set_manifest(ext, version="1.1.0", **changes)
+    (ext / "CHANGELOG.md").write_text("## [1.1.0] - 2026-12-15\n- more\n")
+    if private is not None:
+        sign_code_extension(ext, private, wheels=dict([own_wheel(ext)]))
+    commit(world[0], MERGED)
+
+
+def listed_version(world):
+    (entry,) = index(world)["extensions"]
+    return entry["version"]
+
+
+def assert_waits(world, key, hours, reason=None):
+    """1.1.0 is held an hour before ``hours``, with 1.0.0 still listed, and published at it."""
+    held = run(world, now=MERGED + timedelta(hours=hours - 1))
+    because = f"; {reason}" if reason else ""
+    assert (
+        f"{key} 1.1.0: waiting ({hours - 1} h of the {hours} h since the last change on main"
+        f"{because})"
+    ) in held.notices
+    assert listed_version(world) == "1.0.0"
+    done = run(world, now=MERGED + timedelta(hours=hours))
+    assert not any("waiting" in n for n in done.notices)
+    assert listed_version(world) == "1.1.0", done
+
+
+def test_first_version_waits_48_hours(world):
+    add_data(world, MERGED)
+    held = run(world, now=MERGED + 47 * HOUR)
+    assert index(world)["extensions"] == [] and any("waiting (47 h" in n for n in held.notices)
+    run(world, now=MERGED + WAIT)
+    assert listed_version(world) == "1.0.0"
+
+
+def test_data_update_waits_24_hours(world):
+    ext = add_data(world, NOW - WAIT)
+    run(world)
+    merge_update(world, ext)
+    assert_waits(world, DATA_KEY, 24)
+
+
+def test_one_second_short_of_the_update_wait_is_not_enough(world):
+    ext = add_data(world, NOW - WAIT)
+    run(world)
+    merge_update(world, ext)
+    run(world, now=MERGED + UPDATE_WAIT - timedelta(seconds=1))
+    assert listed_version(world) == "1.0.0"
+
+
+def test_code_update_with_the_listed_key_waits_24_hours(world):
+    author = keypair()
+    ext = add_code(world, NOW - WAIT, author)
+    run(world)
+    merge_update(world, ext, author[0])
+    assert_waits(world, CODE_KEY, 24)
+
+
+def test_data_update_of_a_publisher_with_a_code_key_waits_24_hours(world):
+    """The community key signs a data bundle, so the publisher's own key does not matter."""
+    ext = add_data(world, NOW - WAIT)
+    run(world)
+    write_publisher(world[0], "alice", 101, keypair()[1])
+    merge_update(world, ext)
+    assert_waits(world, DATA_KEY, 24)
+
+
+def test_update_that_adds_a_capability_waits_48_hours(world):
+    ext = add_data(world, NOW - WAIT)
+    run(world)
+    merge_update(world, ext, capabilities=["content", "metamodel"], metamodel=METAMODEL)
+    assert_waits(world, DATA_KEY, 48, "this update adds a capability")
+
+
+def test_update_that_removes_a_capability_waits_24_hours(world):
+    ext = add_data(world, NOW - WAIT)
+    set_manifest(ext, capabilities=["content", "metamodel"], metamodel=METAMODEL)
+    commit(world[0], NOW - WAIT)
+    run(world)
+    assert index(world)["extensions"][0]["capabilities"] == ["content", "metamodel"]
+    merge_update(world, ext, capabilities=["content"], metamodel=None)
+    assert_waits(world, DATA_KEY, 24)
+
+
+def test_update_signed_with_another_key_waits_48_hours(world):
+    ext = add_code(world, NOW - WAIT, keypair())
+    run(world)
+    other = keypair()
+    write_publisher(world[0], "bob", 202, other[1])
+    merge_update(world, ext, other[0])
+    assert_waits(world, CODE_KEY, 48, "the signing key differs from the listed one")
+    assert index(world)["extensions"][0]["publisher_key"] == other[1]
+
+
+def test_update_whose_publisher_record_lost_its_key_waits_48_hours(world):
+    author = keypair()
+    ext = add_code(world, NOW - WAIT, author)
+    run(world)
+    write_publisher(world[0], "bob", 202, None)
+    merge_update(world, ext, author[0])
+    result = run(world, now=MERGED + UPDATE_WAIT)
+    assert any(
+        f"24 {HELD}the signing key differs from the listed one)" in n for n in result.notices
+    )
+    assert listed_version(world) == "1.0.0"
+
+
+def test_update_with_unreadable_capabilities_waits_48_hours(world):
+    ext = add_data(world, NOW - WAIT)
+    run(world)
+    merge_update(world, ext, capabilities="content")
+    result = run(world, now=MERGED + UPDATE_WAIT)
+    assert any(
+        f"24 {HELD}the capabilities of this update cannot be compared)" in n for n in result.notices
+    )
+    assert listed_version(world) == "1.0.0"
+
+
+def test_new_version_after_a_revocation_waits_like_a_first_version(world):
+    ext = add_data(world, NOW - WAIT)
+    run(world)
+    revoke(world[0], [rev(DATA_KEY, ["1.0.0"])])
+    merge_update(world, ext)
+    result = run(world, now=MERGED + 47 * HOUR)
+    assert index(world)["extensions"] == []
+    assert (
+        f"{DATA_KEY} 1.1.0: waiting (47 h of the 48 h since the last change on main)"
+        in result.notices
+    )
+    run(world, now=MERGED + WAIT)
+    assert listed_version(world) == "1.1.0"
+
+
+def declared(capabilities, listed, key=CODE_KEY, signer="k1", revoked=()):
+    data = {"revoked": [rev(k, ["0.9.0"]) for k in revoked], "revoked_publishers": []}
+    return _declared_reason(
+        listed,
+        key,
+        {"capabilities": capabilities},
+        Publisher("bob", 202, signer),
+        _Revoked(data, set(), set()),
+    )
+
+
+def test_declared_reason_compares_with_the_listed_entry():
+    listed = {"capabilities": ["frontend", "backend"], "publisher_key": "k1"}
+    differs = "the signing key differs from the listed one"
+    assert declared(["frontend"], listed) == ""
+    assert declared(["frontend", "content"], listed) == "this update adds a capability"
+    assert declared(["frontend"], listed, signer="k2") == differs
+    assert declared(["frontend"], listed, signer=None) == differs
+    assert declared(["frontend"], {"capabilities": ["frontend"]}) == differs
+    assert declared(["frontend"], listed, revoked=["local-bob--other"]) == ""
+    # The order of the reasons: a revocation, then the capabilities, then the key.
+    assert "revoked" in declared(["content"], listed, signer="k2", revoked=[CODE_KEY])
+    assert "capability" in declared(["content"], listed, signer="k2")
+    # A data entry records no key; a missing one reads like null, any other value does not.
+    data = {"capabilities": ["content"]}
+    assert declared(["content"], data, DATA_KEY, None) == ""
+    assert declared(["content"], {**data, "publisher_key": None}, DATA_KEY, None) == ""
+    assert declared(["content"], {**data, "publisher_key": ""}, DATA_KEY, None) == differs
+
+
+@pytest.mark.parametrize("listed_key", [{}, {"publisher_key": None}])
+def test_author_signed_update_without_any_key_gets_the_long_wait(listed_key):
+    listed = {"capabilities": ["frontend"], **listed_key}
+    assert declared(["frontend"], listed, signer=None) == "there is no signing key to compare"
+
+
+@pytest.mark.parametrize("bad", [None, "frontend", {"frontend": 1}, [], ["frontend", 1], [None]])
+def test_unclear_capabilities_get_the_long_wait(bad):
+    listed = {"capabilities": ["frontend"], "publisher_key": "k1"}
+    assert declared(bad, listed) != ""
+    assert declared(["frontend"], {**listed, "capabilities": bad}) != ""
+
+
+# --- the wait: what the listed bundle on dist says ----------------------------------------------
+
+READ, WRITE = "core.cards.read", "core.cards.write"
+CHANGED_PINS = "this update changes the backend dependencies"
+NOT_COMPARABLE = "the listed version cannot be compared"
+
+
+def list_code(world, pins=None, **changes):
+    """Publish 1.0.0 of an author-signed extension; returns its folder and private key."""
+    author = keypair()
+    write_publisher(world[0], "bob", 202, author[1])
+    ext = make_code_extension(world[0], "bob", author[0], sign=False)
+    set_manifest(ext, **changes)
+    write_pins(ext, pins)
+    sign_code_extension(ext, author[0], wheels=dict([own_wheel(ext)]))
+    commit(world[0], NOW - WAIT)
+    run(world)
+    assert listed_version(world) == "1.0.0"
+    return ext, author[0]
+
+
+def write_pins(ext, pins):
+    path = ext / "backend/requirements.txt"
+    path.unlink(missing_ok=True)
+    if pins is not None:
+        path.write_text(pins)
+
+
+@pytest.mark.parametrize(
+    "before, after, hours",
+    [
+        (None, [READ], 48),
+        ([READ], [READ, WRITE], 48),
+        ([READ], [WRITE], 48),
+        ([READ, WRITE], [WRITE, READ], 24),
+        ([READ, WRITE], [READ], 24),
+        ([READ], None, 24),
+        (None, [], 24),
+    ],
+)
+def test_update_that_adds_a_grant_waits_48_hours(world, before, after, hours):
+    ext, private = list_code(world, grants=before)
+    merge_update(world, ext, private, grants=after)
+    assert_waits(world, CODE_KEY, hours, "this update adds a grant" if hours == 48 else None)
+
+
+@pytest.mark.parametrize("bad", ["core.cards.read", {READ: 1}, [READ, 1], [None], False, 0, ""])
+def test_grants_that_are_not_strings_get_the_long_wait(world, bad):
+    ext, _private = list_code(world, grants=[READ])
+    (entry,) = index(world)["extensions"]
+    assert _bundle_reason(entry, {"grants": [READ]}, ext, world[1]) == ""
+    assert _bundle_reason(entry, {"grants": None}, ext, world[1]) == ""
+    reason = _bundle_reason(entry, {"grants": bad}, ext, world[1])
+    assert reason == "the grants of this update cannot be compared"
+    relist(world, lambda members: edit_manifest(members, grants=bad))
+    (entry,) = index(world)["extensions"]
+    assert _bundle_reason(entry, {}, ext, world[1]) == NOT_COMPARABLE
+
+
+@pytest.mark.parametrize(
+    "before, after, hours",
+    [
+        (None, "# none\n", 48),
+        ("# none\n", "# still none\n", 48),
+        ("# none\n", None, 48),
+        ("# none\n", "# none\n", 24),
+        (None, None, 24),
+    ],
+)
+def test_update_that_changes_the_dependency_pins_waits_48_hours(world, before, after, hours):
+    ext, private = list_code(world, pins=before)
+    write_pins(ext, after)
+    merge_update(world, ext, private)
+    assert_waits(world, CODE_KEY, hours, CHANGED_PINS if hours == 48 else None)
+
+
+def test_dependency_pins_that_are_not_a_regular_file_get_the_long_wait(world):
+    ext, _private = list_code(world)
+    (entry,) = index(world)["extensions"]
+    (ext / "backend/requirements.txt").symlink_to("missing.txt")
+    assert _bundle_reason(entry, {}, ext, world[1]) == NOT_COMPARABLE
+
+
+def listed_bundle(world):
+    (entry,) = index(world)["extensions"]
+    return world[1] / "bundles" / entry["key"] / f"{entry['key']}-{entry['version']}.teax"
+
+
+def relist(world, change):
+    """Rewrite the listed bundle (``change`` returns its members, or raw bytes) and record its
+    new hash, so that phase 1 keeps the entry."""
+    path = listed_bundle(world)
+    changed = change(bundle_members(path))
+    if isinstance(changed, bytes):
+        path.write_bytes(changed)
+    else:
+        write_zip(path, list(changed.items()))
+    idx = index(world)
+    data = path.read_bytes()
+    idx["extensions"][0].update(sha256=hashlib.sha256(data).hexdigest(), size=len(data))
+    (world[1] / "index.json").write_text(json.dumps(idx))
+
+
+def edit_manifest(members, **changes):
+    manifest = {**json.loads(members["manifest.json"]), **changes}
+    return {**members, "manifest.json": json.dumps(manifest).encode()}
+
+
+def damaged_member(members):
+    """A bundle whose directory is sound and whose compressed manifest is not."""
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("manifest.json", members["manifest.json"])
+    data = bytearray(buf.getvalue())
+    data[30 + len("manifest.json")] = 0xFF  # the first byte of the deflate stream
+    return bytes(data)
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        lambda m: b"not an archive",
+        lambda m: b"#!/bin/sh\n" + listed_archive(m),
+        damaged_member,
+        lambda m: {n: d for n, d in m.items() if n != "manifest.json"},
+        lambda m: {**m, "manifest.json": b"{"},
+        lambda m: {**m, "manifest.json": b'{"files": {}, "n": ' + b"9" * 5000 + b"}"},
+        lambda m: {**m, "manifest.json": b"[]"},
+        lambda m: edit_manifest(m, key="local-bob--other"),
+        lambda m: edit_manifest(m, version="0.9.0"),
+        lambda m: edit_manifest(m, files=None),
+    ],
+    ids=[
+        "not-a-zip",
+        "polyglot",
+        "damaged-member",
+        "no-manifest",
+        "bad-json",
+        "huge-number",
+        "not-an-object",
+        "other-key",
+        "other-version",
+        "no-files-map",
+    ],
+)
+def test_update_of_a_listed_bundle_that_cannot_be_read_waits_48_hours(world, change):
+    ext, private = list_code(world)
+    relist(world, change)
+    merge_update(world, ext, private)
+    add_data(world, NOW - WAIT)  # another candidate, which must still be published
+    result = run(world, now=MERGED + UPDATE_WAIT)
+    assert any(
+        f"{CODE_KEY} 1.1.0: waiting (24 {HELD}{NOT_COMPARABLE})" in n for n in result.notices
+    )
+    assert result.errors == [] and result.skipped == []
+    assert {e["key"]: e["version"] for e in index(world)["extensions"]} == {
+        CODE_KEY: "1.0.0",
+        DATA_KEY: "1.0.0",
+    }
+    run(world, now=MERGED + WAIT)
+    assert {e["key"]: e["version"] for e in index(world)["extensions"]}[CODE_KEY] == "1.1.0"
+
+
+def listed_archive(members):
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        for name, data in members.items():
+            zf.writestr(name, data)
+    return buf.getvalue()
+
+
+@pytest.mark.parametrize("damage", [Path.unlink, lambda p: p.write_bytes(b"other bytes")])
+def test_missing_or_changed_listed_bundle_never_gives_the_short_wait(world, damage):
+    """Phase 1 drops such an entry, so the update waits as a first version; the comparison
+    refuses it as well, should the file go between the two."""
+    ext, private = list_code(world)
+    (entry,) = index(world)["extensions"]
+    merge_update(world, ext, private)
+    add_data(world, NOW - WAIT)
+    damage(listed_bundle(world))
+    assert _bundle_reason(entry, {}, ext, world[1]) == NOT_COMPARABLE
+    result = run(world, now=MERGED + UPDATE_WAIT)
+    assert (
+        f"{CODE_KEY} 1.1.0: waiting (24 h of the 48 h since the last change on main)"
+        in result.notices
+    )
+    assert result.errors == []
+    assert result.skipped == [
+        f"{CODE_KEY}: listed bundle missing or changed on dist; entry dropped"
+    ]
+    assert [e["key"] for e in index(world)["extensions"]] == [DATA_KEY]
+
+
+def test_listed_bundle_changed_after_phase_1_is_refused_by_its_hash(world):
+    """A readable bundle with other bytes than the entry records is no reference."""
+    ext, _private = list_code(world)
+    (entry,) = index(world)["extensions"]
+    assert _bundle_reason(entry, {}, ext, world[1]) == ""
+    assert _bundle_reason({**entry, "sha256": "0" * 64}, {}, ext, world[1]) == NOT_COMPARABLE
+
+
+@pytest.mark.parametrize("version", ["1.1.0", "0.9.0"])
+def test_update_of_an_extension_with_a_revoked_version_waits_48_hours(world, version):
+    """1.0.0 is listed; a version that was still waiting, or an older one, was revoked."""
+    ext = add_data(world, NOW - WAIT)
+    run(world)
+    revoke(world[0], [rev(DATA_KEY, [version])])
+    merge_update(world, ext)
+    set_manifest(ext, version="1.1.1")
+    (ext / "CHANGELOG.md").write_text("## [1.1.1] - 2026-12-15\n- repaired\n")
+    commit(world[0], MERGED)
+    held = run(world, now=MERGED + 47 * HOUR)
+    assert (
+        f"{DATA_KEY} 1.1.1: waiting (47 {HELD}a version of this extension was revoked)"
+        in held.notices
+    )
+    assert listed_version(world) == "1.0.0"
+    run(world, now=MERGED + WAIT)
+    assert listed_version(world) == "1.1.1"
+
+
+@pytest.mark.parametrize("what", ["capability", "grant"])
+def test_an_update_is_compared_with_the_listed_version_not_the_previous_one(world, what):
+    if what == "grant":
+        ext, private = list_code(world, grants=[READ])
+        added = {"grants": [READ, WRITE]}
+        key = CODE_KEY
+    else:
+        ext, private, key = add_data(world, NOW - WAIT), None, DATA_KEY
+        run(world)
+        added = {"capabilities": ["content", "metamodel"], "metamodel": METAMODEL}
+    merge_update(world, ext, private, **added)
+    run(world, now=MERGED + 20 * HOUR)
+    assert listed_version(world) == "1.0.0"
+    second = MERGED + 20 * HOUR  # 1.2.0 is merged while 1.1.0 waits, and keeps the addition
+    set_manifest(ext, version="1.2.0")
+    (ext / "CHANGELOG.md").write_text("## [1.2.0] - 2026-12-16\n- more\n")
+    if private is not None:
+        sign_code_extension(ext, private, wheels=dict([own_wheel(ext)]))
+    commit(world[0], second)
+    held = run(world, now=second + 47 * HOUR)
+    assert f"{key} 1.2.0: waiting (47 {HELD}this update adds a {what})" in held.notices
+    assert listed_version(world) == "1.0.0"
+    run(world, now=second + WAIT)
+    assert listed_version(world) == "1.2.0"
+
+
+def test_the_listed_bundle_is_read_only_when_it_can_decide(world, monkeypatch):
+    from community import publish as pub
+
+    ext, _private = list_code(world)
+    merge_update(world, ext, capabilities=["backend", "content", "frontend", "metamodel"])
+    reads = []
+    monkeypatch.setattr(pub, "read_zip", lambda *a, **k: reads.append(a) or ({}, ["no"]))
+    run(world, now=MERGED + UPDATE_WAIT)  # the capability alone decides
+    set_manifest(ext, capabilities=["backend", "frontend", "metamodel"])
+    commit(world[0], MERGED)
+    run(world, now=MERGED + WAIT)  # the long wait is over
+    assert reads == []
+    run(world, now=MERGED + UPDATE_WAIT)
+    assert len(reads) == 1
