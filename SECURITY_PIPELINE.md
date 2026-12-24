@@ -117,8 +117,9 @@ core's `main` has a newer one.
 - **Dependency audit**: `pip-audit --strict` on every `tools/requirements*.txt`; Bandit on
   `tools/` (medium severity and confidence and above); OSV-Scanner on `tools/`. Any finding
   fails, except those accepted in `tools/osv-scanner.toml`, each with a reason and an expiry
-  date after which it fails again. Today that is six advisories in `mcp` and `wcmatch`, which
-  semgrep 1.189.0 (the newest release) pins; the file explains why neither is reachable.
+  date after which it fails again. Today that is seven advisories in `mcp` and `wcmatch`, whose
+  versions semgrep pins (1.190.0, the newest release, included); the file explains why neither
+  is reachable.
 - **Workflow lint**: `actionlint` (with shellcheck), `zizmor` (offline, every severity) and
   shellcheck on `tools/scanners/*.sh`.
   The one suppressed zizmor finding is `dangerous-triggers` on the auto-merge workflow, with

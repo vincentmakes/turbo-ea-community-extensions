@@ -2,9 +2,10 @@
 # to the requirement files it applies to) and by the pip-audit step of security.yml. Each entry
 # expires: after `ignoreUntil` the finding fails the audit again and must be re-decided.
 #
-# semgrep 1.189.0 (the newest release, checked on PyPI 2026-12-14) pins mcp==1.29.0 and
-# wcmatch~=8.3, so neither can be raised without leaving semgrep. Remove these entries as soon as
-# a semgrep release allows the fixed versions, and re-compile requirements-scan.txt.
+# semgrep 1.189.0 is the pinned release; 1.190.0 (the newest, checked on PyPI 2026-12-24) pins
+# the same mcp==1.29.0 and wcmatch~=8.3, so neither can be raised without leaving semgrep. Remove
+# these entries as soon as a semgrep release allows the fixed versions, and re-compile
+# requirements-scan.txt.
 
 # mcp: every advisory concerns MCP HTTP servers or clients (session state, redirects, token
 # audience, $ref fetching, OAuth). The pipeline never runs `semgrep mcp`; mcp is never imported.
@@ -41,3 +42,13 @@ reason = "mcp is a semgrep dependency for its MCP server, which is never started
 id = "GHSA-53pm-wgxf-c6qf"
 ignoreUntil = 2027-03-14T00:00:00Z
 reason = "semgrep path globs are ours; a slow match ends in the job timeout, not a pass"
+
+# wcmatch: the remaining case of the advisory above, for a pattern with three or more `**`
+# (fixed in wcmatch 13.0). The same holds: the only globs semgrep is given here are the rules'
+# `paths:` (none in .semgrep/), .semgrepignore (written empty by scan-submission.sh) and
+# --include/--exclude (not passed), so no pattern with `**` exists for a submission's file names
+# to meet.
+[[IgnoredVulns]]
+id = "GHSA-5fhc-4v76-7q52"
+ignoreUntil = 2027-03-14T00:00:00Z
+reason = "semgrep is given no glob with `**`: no rule paths, empty .semgrepignore, no --include/--exclude"
