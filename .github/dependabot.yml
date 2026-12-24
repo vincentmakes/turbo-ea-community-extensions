@@ -4,9 +4,10 @@
 #
 # Security updates of the Python requirements arrive on branches
 # `dependabot/pip/tools/tooling-security-...`. The auto-merge job merges one when it changes only
-# the pinned requirement files and every required check passes (tools/community/automerge.py,
-# which recognises it by that branch name: rename the group in both places). The owner reviews
-# version updates and GitHub Actions updates.
+# the pinned scanner, linter and test requirements and every required check passes
+# (tools/community/automerge.py, which recognises it by that branch name: rename the group in
+# both places). The owner reviews one that changes tools/requirements.txt, which the job with
+# the signing key installs, and every version update and GitHub Actions update.
 #
 # The scanners built with `go install` (tools/scanners/install-go-tools.sh) are pinned in that
 # script and are bumped by hand; Dependabot does not read it.

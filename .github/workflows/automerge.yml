@@ -1,5 +1,5 @@
-# Merge submission pull requests, and Dependabot's security updates of the pinned requirements
-# (tools/requirements*.txt), that passed every required check.
+# Merge submission pull requests, and Dependabot's security updates of the pinned scanner,
+# linter and test requirements, that passed every required check.
 #
 # Trigger choice: `workflow_run` (after each required workflow finishes), plus a schedule as a
 # safety net. Both run THIS file from the default branch with a write token, and neither

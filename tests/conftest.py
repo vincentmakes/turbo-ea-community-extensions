@@ -242,6 +242,11 @@ class FakeGitHub:
     main_changes: dict[str, datetime] = field(default_factory=dict)
     merged: list[tuple[int, str, str, str]] = field(default_factory=list)
     move_head_on_second_read: bool = False
+    #: what the pull request looks like from its second read on (top-level keys)
+    second_read: dict[str, Any] = field(default_factory=dict)
+    #: a merge changes tools/ on main (as merging a security update does)
+    merge_changes_tools: bool = False
+    fail_merges: set[int] = field(default_factory=set)
     fail_pulls: set[int] = field(default_factory=set)
     _reads: dict[int, int] = field(default_factory=dict)
 
@@ -259,6 +264,8 @@ class FakeGitHub:
         pr = json.loads(json.dumps(self.pulls[number]))
         if self.move_head_on_second_read and self._reads[number] > 1:
             pr["head"]["sha"] = "f" * 40
+        if self._reads[number] > 1:
+            pr.update(self.second_read)
         return pr
 
     def list_pull_files(self, repo: str, number: int) -> list[dict[str, Any]]:
@@ -288,6 +295,10 @@ class FakeGitHub:
     def merge_pull(
         self, repo: str, number: int, sha: str, title: str, message: str
     ) -> dict[str, Any]:
+        if number in self.fail_merges:
+            raise RuntimeError("405")
+        if self.merge_changes_tools:
+            self.main_changes["tools"] = NOW
         self.merged.append((number, sha, title, message))
         return {"merged": True}
 

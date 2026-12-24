@@ -1,4 +1,4 @@
-"""tools/scanners/audit-scope.sh: which runs audit the tooling's pinned requirements."""
+"""tools/scanners/audit-scope.sh: every run but a submission's audits the pinned requirements."""
 
 import os
 import shutil
@@ -27,7 +27,8 @@ def merge(repo, change):
     """HEAD as actions/checkout leaves it: main (moved on) merged with the pull request."""
     git(repo, "checkout", "-q", "-b", "pr")
     change()
-    commit_all(repo, "pull request")
+    git(repo, "add", "-A")
+    git(repo, "commit", "-q", "--allow-empty", "-m", "pull request")
     git(repo, "checkout", "-q", "main")
     # A change on main that the pull request does not have must not count as the pull request's.
     (repo / "tools" / "requirements-lint.txt").write_text("new on main\n")
@@ -36,10 +37,10 @@ def merge(repo, change):
     git(repo, "merge", "-q", "--no-ff", "--no-edit", "pr")
 
 
-def run(repo, event="pull_request"):
+def run(repo, event="pull_request", path=os.environ["PATH"]):
     output = repo.parent / "github-output"
     output.write_text("")
-    env = dict(os.environ, EVENT_NAME=event, GITHUB_OUTPUT=str(output))
+    env = dict(os.environ, EVENT_NAME=event, GITHUB_OUTPUT=str(output), PATH=path)
     r = subprocess.run(
         ["bash", str(SCRIPT)], cwd=repo, capture_output=True, text=True, timeout=60, env=env
     )
@@ -51,30 +52,78 @@ def write(repo, path, text="two\n"):
     (repo / path).write_text(text)
 
 
+SUBMISSION = "extensions/alice/x/extension.json"
+
+
 @pytest.mark.parametrize(
-    "path, audit",
+    "paths",
     [
-        ("extensions/alice/x/extension.json", "false"),
-        ("extensions/alice/x/tools/requirements.txt", "false"),
-        ("tools/teax.py", "false"),
-        ("tools/requirements-scan.txt", "true"),
-        ("tools/requirements-new.txt", "true"),
-        ("tools/requirements.in", "true"),
-        ("tools/osv-scanner.toml", "true"),
+        [SUBMISSION],
+        ["publishers/alice.json"],
+        [SUBMISSION, "publishers/alice.json"],
+        ["extensions/alice/x/tools/requirements.txt"],
+        ["extensions/alice/x/a b\nREADME.md", 'publishers/\u00e9 "q".json'],
     ],
 )
-def test_a_pull_request_is_audited_when_it_changes_the_pins(repo, path, audit):
-    merge(repo, lambda: write(repo, path))
+def test_a_submission_is_not_audited(repo, paths):
+    merge(repo, lambda: [write(repo, p) for p in paths])
     r, output = run(repo)
     assert r.returncode == 0, r.stdout + r.stderr
-    assert output == f"audit={audit}\n"
-    assert r.stdout.startswith(f"audit={audit}: ")
+    assert output == "audit=false\n" and r.stdout.startswith("audit=false: ")
 
 
-@pytest.mark.parametrize("name", ["requirements-scan.txt", "osv-scanner.toml"])
-def test_removing_or_renaming_a_pinned_file_is_audited(repo, name):
-    merge(repo, lambda: (repo / "tools" / name).rename(repo / "moved.txt"))
+@pytest.mark.parametrize(
+    "path",
+    [
+        "README.md",
+        "tools/teax.py",
+        "tools/requirements-scan.txt",
+        "tools/requirements.in",
+        "tools/osv-scanner.toml",
+        "tools/nested/osv-scanner.toml",
+        "tools/nested/package-lock.json",
+        "tools/scanners/audit_ignores.py",
+        "tools/scanners/install-go-tools.sh",
+        "tools/scanners/audit-scope.sh",
+        ".github/workflows/security.yml",
+        "extensions-x/a",
+        "publishersx.json",
+        "x/extensions/a",
+        "Extensions/a",
+        "a b\nextensions/c",
+    ],
+)
+def test_a_pull_request_that_changes_anything_else_is_audited(repo, path):
+    merge(repo, lambda: [write(repo, p) for p in (path, SUBMISSION, "publishers/alice.json")])
+    r, output = run(repo)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert output == "audit=true\n" and r.stdout.startswith("audit=true: ")
+
+
+def test_moving_a_file_into_a_submission_folder_is_audited(repo):
+    def move():
+        (repo / "extensions").mkdir()
+        (repo / "tools" / "osv-scanner.toml").rename(repo / "extensions" / "moved.toml")
+
+    merge(repo, move)
     assert run(repo)[1] == "audit=true\n"
+
+
+def test_a_pull_request_that_changes_nothing_is_audited(repo):
+    merge(repo, lambda: None)
+    assert run(repo)[1] == "audit=true\n"
+
+
+def test_a_git_error_fails_instead_of_answering(repo):
+    merge(repo, lambda: write(repo, SUBMISSION))
+    fake = repo.parent / "bin" / "git"
+    fake.parent.mkdir()
+    real = shutil.which("git")
+    # Only the comparison without the submission folders fails: a status over 1 is no answer.
+    fake.write_text(f'#!/bin/sh\ncase "$*" in *exclude*) exit 128 ;; esac\nexec {real} "$@"\n')
+    fake.chmod(0o755)
+    r, output = run(repo, path=f"{fake.parent}{os.pathsep}{os.environ['PATH']}")
+    assert r.returncode == 1 and "git cannot compare" in r.stdout and output == ""
 
 
 @pytest.mark.parametrize("event", ["push", "schedule", "workflow_dispatch"])

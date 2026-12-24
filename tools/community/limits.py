@@ -94,17 +94,24 @@ MAX_INDEX_ENTRIES = 2000
 
 DEPENDABOT_LOGIN = "dependabot[bot]"
 DEPENDABOT_ID = 49699333
+# The account GitHub itself commits with (Dependabot's commits, the web editor), which signs
+# with GitHub's key.
+GITHUB_WEB_FLOW_ID = 19864447
 # dependabot/<ecosystem>/<directory>/<group>-<digest>, from .github/dependabot.yml.
 SECURITY_UPDATE_BRANCH_PREFIX = "dependabot/pip/tools/tooling-security-"
-# The only files such an update may change (without an owner in .github/CODEOWNERS).
-PINNED_REQUIREMENTS = frozenset(
+# The only files such an update may change (without an owner in .github/CODEOWNERS). The
+# principle: nothing unreviewed is installed in a job that holds a secret or a write token.
+# These three are installed only by the checks, with a read-only token and no secret.
+SECURITY_UPDATE_PATHS = frozenset(
     {
-        "tools/requirements.txt",
         "tools/requirements-dev.txt",
         "tools/requirements-lint.txt",
         "tools/requirements-scan.txt",
     }
 )
+# Installed by the publish job, next to the signing key and a write token, and by the
+# validators: the owner reviews every change to it.
+PUBLISHER_REQUIREMENTS = "tools/requirements.txt"
 
 # --- required checks: check-run name -> the workflow file that must have produced it -----
 

@@ -6,7 +6,6 @@ import json
 import re
 import subprocess
 import sys
-from fnmatch import fnmatchcase
 from pathlib import Path
 
 import pytest
@@ -14,9 +13,10 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
 from community import teaxlib
 from community.limits import (
-    PINNED_REQUIREMENTS,
+    PUBLISHER_REQUIREMENTS,
     REQUIRED_CHECKS,
     SECURITY_UPDATE_BRANCH_PREFIX,
+    SECURITY_UPDATE_PATHS,
 )
 from community.publish import read_public_key_file
 from community.records import parse_revoked
@@ -188,21 +188,36 @@ def codeowners():
     ]
 
 
-def test_codeowners_owns_everything_but_submissions_and_pinned_requirements():
+def test_codeowners_owns_everything_but_submissions_and_security_update_paths():
     assert codeowners() == [
         ["*", "@vincentmakes"],
         ["/extensions/"],
         ["/publishers/"],
-        ["/tools/requirements*.txt"],
+        ["/tools/requirements-dev.txt"],
+        ["/tools/requirements-lint.txt"],
+        ["/tools/requirements-scan.txt"],
     ]
+    unowned = {line[0] for line in codeowners() if len(line) == 1}
+    assert unowned - {"/extensions/", "/publishers/"} == {f"/{p}" for p in SECURITY_UPDATE_PATHS}
 
 
-def test_pinned_requirements_are_exactly_the_unowned_files_under_tools():
+def test_every_pinned_requirements_file_is_a_security_update_path_or_the_publishers():
     on_disk = {p.relative_to(ROOT).as_posix() for p in (ROOT / "tools").glob("requirements*.txt")}
-    assert on_disk == PINNED_REQUIREMENTS
-    pattern = codeowners()[-1][0]
-    files = [p.relative_to(ROOT).as_posix() for p in (ROOT / "tools").rglob("*") if p.is_file()]
-    assert {f for f in files if fnmatchcase(f"/{f}", pattern)} == PINNED_REQUIREMENTS
+    assert PUBLISHER_REQUIREMENTS not in SECURITY_UPDATE_PATHS
+    assert on_disk == SECURITY_UPDATE_PATHS | {PUBLISHER_REQUIREMENTS}
+
+
+def test_security_update_paths_are_never_installed_next_to_a_secret_or_a_write_token():
+    """They are merged without review, so only read-only jobs may install them."""
+    installs = set()
+    for wf in WORKFLOWS:
+        for job, lines in jobs(re.sub(r"#.*", "", wf.read_text())).items():
+            body = "\n".join(lines)
+            if any(p in body for p in SECURITY_UPDATE_PATHS):
+                installs.add((wf.name, job))
+                assert "secrets." not in body, (wf.name, job)
+                assert not re.search(r":\s*(write|write-all)\s*$", body, re.M), (wf.name, job)
+    assert installs
 
 
 def dependabot_entry(ecosystem):
@@ -249,7 +264,7 @@ def test_security_update_branch_prefix_is_the_one_security_group_of_the_tooling(
 
 
 SECURITY_WORKFLOW = ROOT / ".github" / "workflows" / "security.yml"
-AUDIT_CONDITION = "        if: steps.scope.outputs.audit == 'true'"
+AUDIT_CONDITION = "        if: steps.scope.outputs.audit != 'false'"
 
 
 def test_dependency_audit_gates_only_the_audit_steps_on_the_scope():
@@ -358,25 +373,36 @@ def test_scorecard_sarif_step_sets_enable_sarif_and_a_policy():
     assert (ROOT / policies[0]).is_file(), policies[0]
 
 
+def finding(text, rule="SASTID"):
+    return json.dumps({"runs": [{"results": [{"ruleId": rule, "message": {"text": text}}]}]})
+
+
 @pytest.mark.parametrize(
     "report, printed",
     [
-        ({"runs": []}, "no findings\n"),
-        ({"runs": [{"results": None}, {}]}, "no findings\n"),
-        (
-            {"runs": [{"results": [{"ruleId": "SASTID", "message": {"text": "a\n::error::b"}}]}]},
-            "SASTID: a ::error::b\n",
-        ),
+        ('{"runs": []}', "no findings\n"),
+        ('{"runs": [{"results": null}, {}]}', "no findings\n"),
+        # Nothing the runner reads as a workflow command: "::" at the start of a line, and the
+        # older "##[" anywhere in one.
+        (finding("a\n::error::b"), "- SASTID: a ::error::b\n"),
+        (finding("b", rule="::error::a"), "- ::error::a: b\n"),
+        (finding("a ##[error]b ###[group]c"), "- SASTID: a ## [error]b ### [group]c\n"),
+        # A file it cannot read never fails the step, so the upload still runs.
+        (None, "scorecard.sarif cannot be read: FileNotFoundError\n"),
+        ("", "scorecard.sarif cannot be read: JSONDecodeError\n"),
+        ('{"runs": [', "scorecard.sarif cannot be read: JSONDecodeError\n"),
+        ("[]", "scorecard.sarif cannot be read: AttributeError\n"),
     ],
 )
-def test_scorecard_prints_every_finding_on_one_line(tmp_path, report, printed):
+def test_scorecard_prints_every_finding_and_never_stops_the_upload(tmp_path, report, printed):
     found = steps((ROOT / ".github" / "workflows" / "scorecard.yml").read_text())
     names = list(found)
     assert names.index("Run Scorecard") + 1 == names.index("Print the findings")
     assert names.index("Print the findings") + 1 == names.index("Upload to the Security tab")
     body = "\n".join(line[10:] for line in found["Print the findings"])
     script = body.split("python3 -I - <<'PY'\n")[1].split("\nPY")[0]
-    (tmp_path / "scorecard.sarif").write_text(json.dumps(report))
+    if report is not None:
+        (tmp_path / "scorecard.sarif").write_text(report)
     r = subprocess.run(
         [sys.executable, "-I", "-"], input=script, cwd=tmp_path, capture_output=True, text=True
     )

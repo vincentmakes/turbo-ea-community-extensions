@@ -49,20 +49,25 @@ jobs:
           scorecard --repo="github.com/$REPO" --format=sarif --show-details
           --policy=tools/scorecard-policy.yml > scorecard.sarif
       - name: Print the findings
-        # In the job log, so they can be read without access to the code scanning API. A message
-        # is put on one line after its rule id, so no part of it starts a workflow command.
+        # In the job log, so they can be read without access to the code scanning API. Each is one
+        # line that starts with "- " and has every "##[" broken up, so the runner reads none as
+        # a workflow command. Whatever is wrong with the file, the step says so and passes: the
+        # upload decides.
         run: |
           python3 -I - <<'PY'
           import json
 
-          with open("scorecard.sarif", encoding="utf-8") as fh:
-              runs = json.load(fh).get("runs") or []
-          results = [r for run in runs for r in run.get("results") or []]
-          for r in results:
-              text = " ".join(str((r.get("message") or {}).get("text", "")).split())
-              print(f"{r.get('ruleId')}: {text}")
-          if not results:
-              print("no findings")
+          try:
+              with open("scorecard.sarif", encoding="utf-8") as fh:
+                  runs = json.load(fh).get("runs") or []
+              results = [r for run in runs for r in run.get("results") or []]
+              for r in results:
+                  text = f"{r.get('ruleId')}: {(r.get('message') or {}).get('text', '')}"
+                  print("- " + " ".join(text.split()).replace("##[", "## ["))
+              if not results:
+                  print("no findings")
+          except Exception as exc:
+              print(f"scorecard.sarif cannot be read: {type(exc).__name__}")
           PY
       - name: Upload to the Security tab
         uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6

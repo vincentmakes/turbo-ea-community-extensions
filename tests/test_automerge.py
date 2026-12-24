@@ -4,14 +4,15 @@ from datetime import timedelta
 import pytest
 from conftest import NOW, REPO, keypair, pull_request, write_publisher
 
-from community.automerge import checks_problems, evaluate, merge_title, sweep
+from community.automerge import checks_problems, describe, evaluate, merge_title, sweep
 from community.github import HttpGitHub
 from community.limits import (
     DEPENDABOT_ID,
     DEPENDABOT_LOGIN,
-    PINNED_REQUIREMENTS,
+    GITHUB_WEB_FLOW_ID,
     REQUIRED_CHECKS,
     SECURITY_UPDATE_BRANCH_PREFIX,
+    SECURITY_UPDATE_PATHS,
 )
 
 SHA = "a" * 40
@@ -401,11 +402,25 @@ def test_publisher_only_title(github):
 
 SECURITY_BRANCH = f"{SECURITY_UPDATE_BRANCH_PREFIX}0123456789"
 LOCKFILE = "tools/requirements-scan.txt"
+WEB_FLOW = {"login": "web-flow", "id": GITHUB_WEB_FLOW_ID}
 
 
-def dependabot_commit(sha=SHA, author_id=DEPENDABOT_ID, verified=True):
+def modified(path):
+    return {"filename": path, "status": "modified"}
+
+
+def dependabot_commit(
+    sha=SHA, author_id=DEPENDABOT_ID, committer=WEB_FLOW, verified=True, reason="valid"
+):
+    """The parts of a commit the job reads, as the API returned them for a Dependabot one."""
     author = None if author_id is None else {"id": author_id}
-    return {"sha": sha, "author": author, "commit": {"verification": {"verified": verified}}}
+    verification = {"verified": verified, "reason": reason}
+    return {
+        "sha": sha,
+        "author": author,
+        "committer": committer,
+        "commit": {"verification": verification},
+    }
 
 
 def security_update(
@@ -418,17 +433,19 @@ def security_update(
     kind="Bot",
     head_repo=REPO,
     branch=SECURITY_BRANCH,
+    number=7,
+    sha=SHA,
     **checks,
 ):
-    """Pull request 7, a security update with green checks unless the arguments say otherwise."""
-    files = [{"filename": LOCKFILE, "status": "modified"}] if files is None else files
+    """A security update with green checks unless the arguments say otherwise."""
+    files = [modified(LOCKFILE)] if files is None else files
     commits = [dependabot_commit()] if commits is None else commits
-    pr = pull_request(7, login, uid, SHA, len(files), head_repo, branch)
+    pr = pull_request(number, login, uid, sha, len(files), head_repo, branch)
     pr["user"]["type"] = kind
     pr["commits"] = len(commits)
     pr["title"] = "chore(deps): bump [evil](https://evil)"
-    github.pulls[7], github.files[7], github.commits[7] = pr, files, commits
-    green(github, head_repo=head_repo, branch=branch, **checks)
+    github.pulls[number], github.files[number], github.commits[number] = pr, files, commits
+    green(github, sha, head_repo=head_repo, branch=branch, **checks)
 
 
 def refused(github, main):
@@ -439,15 +456,20 @@ def refused(github, main):
 
 
 def test_security_update_is_merged_with_a_generated_title(github, main):
-    security_update(github, files=[modified(p) for p in sorted(PINNED_REQUIREMENTS)])
+    security_update(github, files=[modified(p) for p in sorted(SECURITY_UPDATE_PATHS)])
     (verdict,) = sweep(github, REPO, main, now=NOW)
     assert verdict.eligible, verdict.reasons
     title = "Security update of the pinned requirements (#7)"
     assert github.merged == [(7, SHA, title, "")]
 
 
-def modified(path):
-    return {"filename": path, "status": "modified"}
+@pytest.mark.parametrize("others", [[], sorted(SECURITY_UPDATE_PATHS)])
+def test_security_update_of_the_publishers_requirements_is_left_to_the_owner(github, main, others):
+    """The job with the signing key installs tools/requirements.txt."""
+    security_update(github, files=[modified(p) for p in ["tools/requirements.txt", *others]])
+    assert "tools/requirements.txt, which is installed in the job that holds" in refused(
+        github, main
+    )
 
 
 @pytest.mark.parametrize("login", ["alice", DEPENDABOT_LOGIN])
@@ -504,9 +526,9 @@ def test_any_other_dependabot_branch_is_left_to_the_owner(github, main, branch):
 )
 def test_security_update_touching_any_other_path_is_left_open(github, main, path):
     security_update(github, files=[modified(LOCKFILE), modified(path)])
-    assert "more than modify the pinned requirement files" in refused(github, main)
+    assert "more than modify the pinned scanner, linter and test" in refused(github, main)
     security_update(github, files=[modified(path)])
-    assert "more than modify the pinned requirement files" in refused(github, main)
+    assert "more than modify the pinned scanner, linter and test" in refused(github, main)
 
 
 @pytest.mark.parametrize(
@@ -518,7 +540,7 @@ def test_security_update_touching_any_other_path_is_left_open(github, main, path
         {"filename": "tools/a.txt", "previous_filename": LOCKFILE, "status": "renamed"},
         {
             "filename": LOCKFILE,
-            "previous_filename": "tools/requirements.txt",
+            "previous_filename": "tools/requirements-dev.txt",
             "status": "renamed",
         },
         # The old name counts whatever the status says.
@@ -527,12 +549,12 @@ def test_security_update_touching_any_other_path_is_left_open(github, main, path
 )
 def test_security_update_that_adds_removes_or_renames_is_left_open(github, main, file):
     security_update(github, files=[file])
-    assert "more than modify the pinned requirement files" in refused(github, main)
+    assert "more than modify the pinned scanner, linter and test" in refused(github, main)
 
 
 def test_security_update_without_files_is_left_open(github, main):
     security_update(github, files=[])
-    assert "more than modify the pinned requirement files" in refused(github, main)
+    assert "more than modify the pinned scanner, linter and test" in refused(github, main)
 
 
 def test_security_update_without_a_complete_commit_list_is_left_open(github, main):
@@ -548,19 +570,36 @@ def test_security_update_with_a_commit_by_anybody_else_is_left_open(github, main
     other = dependabot_commit("b" * 40, author_id=author_id)
     for commits in ([dependabot_commit(), other], [other, dependabot_commit()]):
         security_update(github, commits=commits)
-        assert "commit bbbbbbbbbbbb is not by Dependabot" in refused(github, main)
+        assert "the author of commit bbbbbbbbbbbb is not Dependabot" in refused(github, main)
 
 
-@pytest.mark.parametrize("verified", [False, None, "true"])
-def test_security_update_with_an_unverified_commit_is_left_open(github, main, verified):
-    commits = [dependabot_commit(), dependabot_commit("b" * 40, verified=verified)]
+@pytest.mark.parametrize("committer", [{"login": "web-flow", "id": ALICE}, {}, None])
+def test_security_update_with_a_commit_not_made_by_github_is_left_open(github, main, committer):
+    """Dependabot's e-mail address as the author, signed by whoever committed it."""
+    commits = [dependabot_commit(), dependabot_commit("b" * 40, committer=committer)]
     security_update(github, commits=commits)
-    assert "commit bbbbbbbbbbbb has no verified signature" in refused(github, main)
+    assert "the committer of commit bbbbbbbbbbbb is not GitHub" in refused(github, main)
+
+
+@pytest.mark.parametrize(
+    "signature",
+    [
+        {"verified": False},
+        {"verified": None},
+        {"verified": "true"},
+        {"reason": "unsigned"},
+        {"reason": None},
+    ],
+)
+def test_security_update_with_an_unverified_commit_is_left_open(github, main, signature):
+    commits = [dependabot_commit(), dependabot_commit("b" * 40, **signature)]
+    security_update(github, commits=commits)
+    assert "commit bbbbbbbbbbbb has no valid signature" in refused(github, main)
 
 
 def test_security_update_with_a_commit_without_verification_is_left_open(github, main):
-    security_update(github, commits=[{"sha": SHA, "author": {"id": DEPENDABOT_ID}}])
-    assert "has no verified signature" in refused(github, main)
+    security_update(github, commits=[dict(dependabot_commit(), commit={})])
+    assert "has no valid signature" in refused(github, main)
 
 
 @pytest.mark.parametrize("name", list(REQUIRED_CHECKS))
@@ -573,16 +612,95 @@ def test_security_update_needs_every_required_check(github, main, name):
 
 def test_security_update_with_old_or_stale_checks_is_left_open(github, main):
     security_update(github, started=(NOW - timedelta(hours=25)).strftime("%Y-%m-%dT%H:%M:%SZ"))
-    assert "older than 24 hours" in refused(github, main)
+    old = refused(github, main)
+    assert "older than 24 hours" in old
     security_update(github)
     github.main_changes["tools"] = NOW - timedelta(minutes=30)  # after the runs started
-    assert "rules on main last changed" in refused(github, main)
+    stale = refused(github, main)
+    assert "rules on main last changed" in stale
+    for reasons in (old, stale):  # a push or closing it would lose the update
+        assert "`@dependabot rebase`" in reasons and "`@dependabot recreate`" in reasons
+        assert "push a commit" not in reasons and "close" not in reasons
 
 
 def test_security_update_whose_head_moves_is_left_open(github, main):
     security_update(github)
     github.move_head_on_second_read = True
     assert "moved while checking" in refused(github, main)
+
+
+CHANGED_WHILE_CHECKING = [
+    {"state": "closed"},
+    {"draft": True},
+    {"base": {"ref": "dist", "repo": {"full_name": REPO}}},
+]
+
+
+@pytest.mark.parametrize("second_read", CHANGED_WHILE_CHECKING)
+@pytest.mark.parametrize("prepare", [submission, security_update])
+def test_a_pull_request_that_changes_while_checking_is_left_open(
+    github, main, prepare, second_read
+):
+    prepare(github)
+    if prepare is submission:
+        green(github)
+    github.second_read = second_read
+    assert "closed, made a draft or retargeted while checking" in refused(github, main)
+
+
+def two_security_updates(github):
+    security_update(github)
+    security_update(
+        github,
+        commits=[dependabot_commit("b" * 40)],
+        number=8,
+        sha="b" * 40,
+        branch=f"{SECURITY_BRANCH}a",
+        suite_base=2000,
+    )
+
+
+def test_a_merged_security_update_stops_the_sweep_before_an_older_submission(github, main):
+    security_update(github)
+    submission(github, number=8, login="bob", uid=202, sha="b" * 40)
+    bobs = "bob/turbo-ea-community-extensions"
+    green(github, sha="b" * 40, head_repo=bobs, suite_base=2000)
+    github.merge_changes_tools = True
+    verdicts = sweep(github, REPO, main, now=NOW)
+    assert [m[0] for m in github.merged] == [7]
+    (line,) = describe(verdicts)
+    assert line.startswith("#7 merged: ") and line.endswith("not evaluated: #8")
+    # The next run judges it by the new main: its checks ran before the merge.
+    github.pulls[7]["state"] = "closed"
+    (later,) = sweep(github, REPO, main, now=NOW)
+    assert not later.eligible and "rules on main last changed" in later.reasons[0]
+
+
+def test_only_one_of_two_green_security_updates_is_merged_in_a_sweep(github, main):
+    two_security_updates(github)
+    github.merge_changes_tools = True
+    sweep(github, REPO, main, now=NOW)
+    assert [m[0] for m in github.merged] == [7]
+
+
+def test_a_merged_submission_or_a_refused_or_dry_merge_does_not_stop_the_sweep(github, main):
+    two_security_updates(github)
+    assert [v.number for v in sweep(github, REPO, main, now=NOW, dry_run=True)] == [7, 8]
+    github.fail_merges.add(7)
+    first, second = sweep(github, REPO, main, now=NOW)
+    assert "merge refused" in first.reasons[0] and second.eligible
+    github.fail_merges.clear()
+    github.merged.clear()
+    submission(github, number=7)
+    green(github)
+    assert all(v.eligible for v in sweep(github, REPO, main, now=NOW))
+    assert [m[0] for m in github.merged] == [7, 8]
+
+
+def test_a_sweep_with_nothing_left_has_no_note(github, main):
+    security_update(github)
+    line = "#7 merged: Security update of the pinned requirements (#7)"
+    assert describe(sweep(github, REPO, main, now=NOW)) == [line]
 
 
 def test_security_update_as_a_draft_or_to_another_branch_is_left_open(github, main):

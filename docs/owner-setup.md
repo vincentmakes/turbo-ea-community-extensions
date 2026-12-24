@@ -57,7 +57,8 @@ auto-merge and publish jobs run only there.
    - Secret scanning **on**, push protection **on**.
    - Private vulnerability reporting **on** (the issue form and `SECURITY.md` link to it).
    - Dependabot alerts and security updates **on**. The auto-merge of security updates of the
-     pinned requirements (§2) depends on it: without it Dependabot opens none.
+     pinned scanner, linter and test requirements (§2) depends on it: without it Dependabot
+     opens none.
    - CodeQL: **default setup off**. `codeql.yml` is the advanced setup; with both on, the
      uploads conflict.
    - While the repository is private, CodeQL does not upload its results to the Security tab
@@ -69,9 +70,10 @@ auto-merge and publish jobs run only there.
    and the index is read from the public `dist` branch.
 6. **Labels**: create a label `report` (the issue form applies it).
 7. **Collaborators**: nobody but the owner has write access. Required approvals are 0 for
-   submission paths and for the pinned requirement files (`tools/requirements*.txt`), so
-   anybody with write access could merge a submission, or a change to the versions the
-   pipeline's own tools are installed from, by hand.
+   submission paths and for the pinned scanner, linter and test requirements
+   (`tools/requirements-dev.txt`, `-lint.txt` and `-scan.txt`), so anybody with write access
+   could merge a submission, or a change to the versions those tools are installed from, by
+   hand.
 
 ## 2. Ruleset on `main`
 
@@ -92,13 +94,21 @@ not on the list.
   required approvals it demands one approval on every pull request, so the auto-merge job
   could merge nothing. Leave "Require an additional approval for unattributed Copilot pull
   requests" at its default; it has no effect when the ruleset requires zero approvals.
-  With `.github/CODEOWNERS`, every path except `/extensions/`, `/publishers/` and
-  `/tools/requirements*.txt` is owned by you: a pull request that changes a workflow, a tool, a
-  rule, `revoked.json` or a document cannot merge until you approve it, while a pure
-  submission needs no review and the auto-merge job can merge it. The pinned requirement files
-  have no owner so that the job can also merge Dependabot's security updates of them; it
-  leaves every other pull request that changes them open, and the ruleset does not ask for your
-  review there, so look at such a pull request before you merge it by hand.
+  With `.github/CODEOWNERS`, every path except `/extensions/`, `/publishers/` and the pinned
+  scanner, linter and test requirements (`/tools/requirements-dev.txt`, `-lint.txt` and
+  `-scan.txt`) is owned by you: a pull request that changes a workflow, a tool, a rule,
+  `revoked.json` or a document cannot merge until you approve it, while a pure submission needs
+  no review and the auto-merge job can merge it. Those three files have no owner so that the
+  job can also merge Dependabot's security updates of them; it leaves every other pull request
+  that changes them open, and the ruleset does not ask for your review there, so look at such a
+  pull request before you merge it by hand. `/tools/requirements.txt` stays yours, because the
+  job with the signing key installs it: a Dependabot security update that changes it waits for
+  you.
+- **Never use "Update branch" on a Dependabot security update**, and do not close it to run the
+  checks again. "Update branch" adds a commit of yours, and the auto-merge job then leaves the
+  pull request to you; closing it tells Dependabot to drop the update. When the auto-merge
+  summary says its checks are stale or older than 24 hours, comment `@dependabot rebase` on
+  the pull request, or `@dependabot recreate` when the branch is already up to date.
 - Settings → General → Pull Requests: untick merge commits and rebase merging, turn off
   "Allow auto-merge" (the bot merges by itself), and set **Default commit message** for
   squash merges to **Pull request title**. The auto-merge job sends its own title and an
@@ -191,8 +201,8 @@ from `https://raw.githubusercontent.com/vincentmakes/turbo-ea-community-extensio
 ## 5. Checking it
 
 - **A test pull request touching `tools/` from a second account** (a fork, with an edit to
-  any file under `tools/` except the pinned `requirements*.txt`, for example a comment in
-  `tools/community/limits.py`). What you should see:
+  any file under `tools/` except the three requirement files without an owner (§2), for example
+  a comment in `tools/community/limits.py`). What you should see:
   - if the account is new to GitHub, the runs wait for "Approve and run"; approve them;
   - **Submission rules** passes with the notice "Not a submission: nothing under
     extensions/ or publishers/ changed. The owner reviews it, unless it is a Dependabot

@@ -29,10 +29,11 @@ each was produced by GitHub Actions for a `pull_request` run of **this** pull re
 head repository and branch) on the exact head commit, recently enough (see Auto-merge).
 
 `.github/CODEOWNERS` gives the owner every path except `/extensions/`, `/publishers/` and the
-pinned requirement files `/tools/requirements*.txt`, and the ruleset requires a code-owner
-review: a pull request touching anything else cannot merge, automatically or by hand, without
-the owner's approval (`docs/owner-setup.md`). The auto-merge job merges a change to the pinned
-requirement files only when it is a Dependabot security update (see Auto-merge).
+pinned requirements of the scanners, linters and tests (`/tools/requirements-dev.txt`,
+`/tools/requirements-lint.txt` and `/tools/requirements-scan.txt`), and the ruleset requires a
+code-owner review: a pull request touching anything else cannot merge, automatically or by
+hand, without the owner's approval (`docs/owner-setup.md`). The auto-merge job merges a change
+to those three files only when it is a Dependabot security update (see Auto-merge).
 
 Every action is pinned to a full commit SHA with its version in a comment. Every job has
 `permissions:` (the workflow default is none), a timeout, and checkouts with
@@ -55,11 +56,11 @@ installed, built or executed: wheels and bundles are unzipped in memory and comp
 Why validating the merge but pinning auto-merge to the head SHA stays sound: auto-merge
 squashes with `sha` set to the head that was checked, so a later push makes the merge call
 fail; a change on `main` to anything the checks depend on (`tools/`, `.github/`, `.semgrep/`,
-`revoked.json`) makes every earlier result stale (see Auto-merge), a merged security update of
-the pinned requirements included; and the only other changes `main` can get without a manual
-review are other authors' submissions, which cannot touch this author's folder or record. The
-one cross-folder rule, a listing name used by another publisher, is enforced again by publish,
-which lists the first holder only.
+`revoked.json`) makes every earlier result stale (see Auto-merge). An automatically merged
+security update is such a change, and the auto-merge job stops its sweep after merging one.
+The only other changes `main` can get without a manual review are other authors' submissions,
+which cannot touch this author's folder or record. The one cross-folder rule, a listing name
+used by another publisher, is enforced again by publish, which lists the first holder only.
 
 ### Submission rules (`community.cli validate-pr`)
 
@@ -120,14 +121,14 @@ core's `main` has a newer one.
 - **Dependency audit**: `pip-audit --strict` on every `tools/requirements*.txt`; Bandit on
   `tools/` (medium severity and confidence and above); OSV-Scanner on `tools/`. Bandit runs
   every time. pip-audit and OSV-Scanner run daily and on every push to `main`, and on a pull
-  request only when it changes `tools/requirements*` or `tools/osv-scanner.toml`
+  request unless everything it changes is under `extensions/` or `publishers/`
   (`tools/scanners/audit-scope.sh`): a new advisory in the tooling is a property of `main`, not
-  of a contributor's pull request, and must not fail one that changes nothing there. When the
-  script cannot tell what the pull request changes, the job fails. Any finding fails, except
-  those accepted in `tools/osv-scanner.toml`, each with a reason and an expiry date after which
-  it fails again. Today that is seven advisories in `mcp` and `wcmatch`, whose
-  versions semgrep pins (1.190.0, the newest release, included); the file explains why neither
-  is reachable.
+  of a contributor's submission, and must not fail one. Any other pull request can change what
+  is audited or how, so it is audited. When the script cannot tell what the pull request
+  changes, the job fails. Any finding fails, except those accepted in `tools/osv-scanner.toml`,
+  each with a reason and an expiry date after which it fails again. Today that is seven
+  advisories in `mcp` and `wcmatch`, whose versions semgrep pins (1.190.0, the newest release,
+  included); the file explains why neither is reachable.
 - **Workflow lint**: `actionlint` (with shellcheck), `zizmor` (offline, every severity) and
   shellcheck on `tools/scanners/*.sh`.
   The one suppressed zizmor finding is `dangerous-triggers` on the auto-merge workflow, with
@@ -145,10 +146,11 @@ needs a paid plan there) and the Scorecard job is skipped; the gate runs either 
 ## Auto-merge
 
 `tools/community/automerge.py` merges two kinds of pull request: submissions, and Dependabot's
-security updates of the pinned requirements. A submission is merged when it is open, not a draft,
-targets `main`, changes only the author's own paths (so never a workflow, a tool, a document,
-`revoked.json` or another account's folder), the author's id equals the recorded
-`github_id`, it does not replace a recorded key, and every required check succeeded for it.
+security updates of the pinned scanner, linter and test requirements. A submission is merged
+when it is open, not a draft, targets `main`, changes only the author's own paths (so never a
+workflow, a tool, a document, `revoked.json` or another account's folder), the author's id
+equals the recorded `github_id`, it does not replace a recorded key, and every required check
+succeeded for it.
 
 A pull request by Dependabot's account (numeric id 49699333) is never treated as a submission.
 It is merged when it is open, not a draft, targets `main`, and:
@@ -157,14 +159,21 @@ It is merged when it is open, not a draft, targets `main`, and:
 - its branch is in this repository, not in a fork, and starts with
   `dependabot/pip/tools/tooling-security-`, the security group of `.github/dependabot.yml`.
   Version updates and GitHub Actions updates have other branch names; the owner reviews them;
-- it only modifies `tools/requirements.txt`, `requirements-dev.txt`, `requirements-lint.txt` or
-  `requirements-scan.txt` (`PINNED_REQUIREMENTS` in `limits.py`), and adds, removes or renames
-  no file;
-- the commit list is complete, and every commit is by Dependabot's account and has a signature
-  GitHub verified;
+- it only modifies `tools/requirements-dev.txt`, `requirements-lint.txt` or
+  `requirements-scan.txt` (`SECURITY_UPDATE_PATHS` in `limits.py`), and adds, removes or
+  renames no file. The principle: nothing unreviewed is installed in a job that holds a secret
+  or a write token. Those three are installed only by the checks. `tools/requirements.txt` is
+  installed by the publish job, next to the signing key and a write token, and by the
+  validators, so an update that changes it, alone or with the others, is left to the owner;
+- the commit list is complete, and every commit has Dependabot's account as its author and
+  GitHub's own account (`web-flow`, id 19864447) as its committer, with a signature GitHub
+  reports as valid. GitHub maps the author from an e-mail address anyone can write into a
+  commit, so that alone proves nothing; the committer and its signature say that GitHub itself
+  made the commit. This is defence in depth against a commit added by somebody with write
+  access, since nobody else can push to the branch at all;
 - every required check succeeded for it. The Dependency audit runs in full, because the pull
-  request changes the pinned requirements, so an update that leaves another advisory open is
-  not merged.
+  request changes something outside the submission folders, so an update that leaves another
+  advisory open is not merged.
 
 For both kinds:
 
@@ -178,17 +187,24 @@ For both kinds:
   that commit, which is exactly what must not decide.
 - **Freshness.** The workflow run must have started within the last 24 hours and after the
   last commit on `main` that touched `tools/`, `.github/`, `.semgrep/` or `revoked.json`.
-  Otherwise the pull request is left open with "push a commit or close and reopen the pull
-  request to run the checks again".
+  Otherwise a submission is left open with "push a commit or close and reopen the pull request
+  to run the checks again", and a security update with the advice to comment
+  `@dependabot rebase` (or `@dependabot recreate`) on it: a commit by anybody else, such as
+  the one "Update branch" adds, would leave it to the owner for good, and closing it tells
+  Dependabot to drop the update.
+- **Second look.** Right before the merge the pull request is read again: it must still be
+  open, not a draft, targeting `main` and at the same head commit.
 - **Merge.** Squash, with `sha` set to that head commit (a later push makes the merge fail),
   a title the job builds from the validated key and version ("Submission from <login>: …
   (#n)"), or "Security update of the pinned requirements (#n)", and an empty message, so no
   author text reaches `main`'s history. GitHub starts no push workflow for a merge made with
   the workflow token, so the next daily Security run is the first to audit `main` after it.
 - **Robustness.** Each pull request is evaluated in its own `try`; one that fails to
-  evaluate is reported and the sweep goes on. On `workflow_run` only the pull requests at
-  that run's head SHA are evaluated (the SHA is a hint, never trusted for anything else);
-  the 30-minute schedule sweeps every open pull request.
+  evaluate is reported and the sweep goes on. After merging a security update the sweep stops:
+  the merge changed `tools/` on `main`, so every other pull request's results are stale. The
+  summary names the ones not evaluated, and the next run takes them up. On `workflow_run` only
+  the pull requests at that run's head SHA are evaluated (the SHA is a hint, never trusted for
+  anything else); the 30-minute schedule sweeps every open pull request.
 
 The job installs nothing, runs on the runner's `python3` with the standard library only, and
 checks out only `main`.
@@ -270,8 +286,14 @@ index did not change (`--changed-flag`).
   cannot upload), and Branch-Protection at 3, because the `main` ruleset requires no approvals
   so that submissions merge automatically. Maintained is at 0 until 2027-03-14, because Scorecard
   scores a repository younger than 90 days 0 whatever its activity. A test pins every threshold.
-  The job also prints every finding to its log. The Go toolchain is the runner's own (the tools it builds are pinned and checked against Go's checksum database).
-  Dependabot does not watch the Go-installed tools.
+  The job also prints every finding to its log. The Go toolchain is the runner's own (the
+  tools it builds are pinned and checked against Go's checksum database). Dependabot does not
+  watch the Go-installed tools.
+- **Automatic security updates are not reviewed.** An auto-merged security update of the scan,
+  dev or lint pins is installed, unreviewed and with no cooldown, by the pull-request checks
+  (read-only token, no secret), including the scanners that decide whether a submission
+  passes. The required checks test it for known advisories and that the test suite passes, not
+  for a malicious release.
 - **Dependency wheels are not scanned.** A third-party wheel in an author-signed bundle is
   proven to be the exact file PyPI serves for the version and hash pinned in
   `requirements.txt`, and OSV-Scanner checks the pins for known vulnerabilities. Its code is
