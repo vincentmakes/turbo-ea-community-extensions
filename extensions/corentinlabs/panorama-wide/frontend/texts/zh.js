@@ -22,6 +22,158 @@ export default {
   layoutPlan: "区块视图",
   // Capability map
   layoutColumns: "能力地图",
+  // Chord diagram
+  layoutChord: "弦图",
+  // Sunburst
+  layoutSunburst: "旭日图",
+  // Sankey diagram
+  layoutSankey: "桑基图",
+  // To the end
+  repeat: "直到末端",
+  // Repeat the levels to the end of the chain
+  repeatOff: "重复各层直到链条末端",
+  // The levels repeat until the chain ends; a loop stops it
+  repeatOn: "各层重复直到链条结束；遇到循环即停止",
+  // Direction
+  flowWay: "方向",
+  // With the flows
+  flowDown: "顺着数据流",
+  // Against the flows
+  flowUp: "逆着数据流",
+  // Both ways
+  flowBoth: "双向",
+  // Only flows linked to
+  throughLabel: "仅限关联到",
+  // Any card
+  throughAny: "任意卡片",
+  // Click a card: it opens on the side and what it is linked to lights up.
+  netHint: "点击卡片：它会在侧边打开，与之关联的内容会高亮。",
+  // Links around
+  netAroundLabel: "周围的关联",
+  // {n} away
+  netSteps: "相距 {n}",
+  // No other card is linked to it.
+  netAlone: "没有其他卡片与之关联。",
+  // Back
+  back: "上一步",
+  // Forward
+  forward: "下一步",
+  // View
+  view: "视图",
+  // Maps
+  familyMap: "地图",
+  // Links
+  familyLinks: "关联",
+  // Cross
+  familyCross: "交叉",
+  // Network
+  layoutNetwork: "网络",
+  // Cross grid
+  layoutGrid: "交叉网格",
+  // Cards in nested blocks
+  layoutPlanHelp: "嵌套块中的卡片",
+  // Blocks as columns, like a capability map
+  layoutColumnsHelp: "块按列排列，像能力地图",
+  // Blocks as rings, zoom by clicking
+  layoutSunburstHelp: "块呈环形，点击缩放",
+  // Pairs of linked cards around a circle
+  layoutChordHelp: "圆周上相互关联的卡片对",
+  // Flows from the blocks to the linked cards, level by level
+  layoutSankeyHelp: "从块到关联卡片的流向，逐级展开",
+  // All the cards on one map, linked ones close together, with the groups they form
+  layoutNetworkHelp: "所有卡片在同一张图上，相关的靠近，并显示形成的分组",
+  // Cards in the cells of two dimensions of your choice
+  layoutGridHelp: "两个自选维度交叉单元格中的卡片",
+  // Rows
+  gridRows: "行",
+  // Columns
+  gridCols: "列",
+  // Swap rows and columns
+  gridSwap: "交换行和列",
+  // Cells
+  gridCells: "单元格",
+  // Cards
+  gridCards: "卡片",
+  // Number
+  gridCount: "数量",
+  // Show “Not set”
+  gridEmpty: "显示“未设置”",
+  // {n} cards have no value for the rows or the columns.
+  gridLeft: "{n} 张卡片在行或列上没有值。",
+  // Show only this one
+  gridOnlyThis: "只显示这一项",
+  // Show them all
+  gridShowAll: "全部显示",
+  // With the cards of
+  netWith: "加上以下类型的卡片",
+  // Colour
+  netColor: "颜色",
+  // Groups found
+  netGroups: "发现的分组",
+  // Card type
+  netType: "卡片类型",
+  // Colour cards by
+  netCard: "卡片着色依据",
+  // Size
+  netSize: "大小",
+  // Number of links
+  netSizeLinks: "关联数",
+  // Bridge between groups
+  netSizeBridges: "分组之间的桥梁",
+  // Hubs
+  netHubs: "枢纽",
+  // All kept
+  netHubsKeep: "全部保留",
+  // Left out above {n} links
+  netHubsAbove: "超过 {n} 个关联时排除",
+  // Fewer links around
+  netLess: "减少周围关联",
+  // More links around
+  netMore: "增加周围关联",
+  // Path to
+  netPathTo: "路径到",
+  // Click a group to keep only it:
+  netGroupsHint: "点击分组只保留该分组：",
+  // {cards} cards, {links} links, {groups} groups
+  netCounts: "{cards} 张卡片，{links} 个关联，{groups} 个分组",
+  // {n} cards without these links are not shown
+  netLonely: "{n} 张没有这些关联的卡片未显示",
+  // left out as hubs: {names}
+  netRemoved: "作为枢纽排除：{names}",
+  // Export as CSV
+  exportCsv: "导出为 CSV",
+  // Export as PNG
+  exportPng: "导出为 PNG",
+  // All blocks
+  allBlocks: "所有区块",
+  // Back up
+  zoomOutBlock: "返回上一级",
+  // Click a block to zoom on it, a card to open it on the side.
+  sunburstHint: "点击区块可放大，点击卡片可在侧边打开。",
+  // Open the card
+  openCard: "打开卡片",
+  // Whole view
+  wholeView: "完整视图",
+  // Clear the selection
+  clearSelection: "清除选择",
+  // Linked by
+  linkedBy: "关联方式",
+  // Direct links
+  linkDirect: "直接关联",
+  // Through {name}
+  linkVia: "通过{name}",
+  // Level {n}: linked to
+  thenLinkedTo: "第 {n} 级：关联到",
+  // Add a link level
+  addLevel: "添加关联层级",
+  // Remove this level
+  removeLevel: "移除此层级",
+  // {n} links
+  linkCount: "{n} 个关联",
+  // No links between these cards.
+  noLinks: "这些卡片之间没有关联。",
+  // {n} cards without links are not shown.
+  unlinkedHidden: "{n} 张没有关联的卡片未显示。",
   // Colour cards by
   colorBy: "卡片着色依据",
   // Block colour
@@ -116,8 +268,12 @@ export default {
   placeClear: "自动布局",
   // Move cards
   moveCards: "移动卡片",
-  // Drag a card to its new block, or click it to choose the block. The change is saved on the card.
-  moveHint: "将卡片拖到新的区块，或点击卡片选择区块。更改会保存到卡片中。",
+  // Drag a card to its new block, or click it to see the card and choose its block. The change is saved on the card.
+  moveHint: "将卡片拖到新的区块，或点击卡片以查看卡片并选择其区块。更改会保存到卡片中。",
+  // Drag a card to another cell: its value for the rows or the columns changes on the card. A click still opens it.
+  moveHintGrid: "将卡片拖到另一个单元格：卡片在行或列上的值会随之更改。单击仍会打开卡片。",
+  // This card cannot be moved that way: one of the two axes cannot be changed, or you may not change it.
+  gridMoveNo: "无法这样移动此卡片：两个轴之一不可更改，或您无权更改。",
   // Move “{card}”
   moveCard: "移动“{card}”",
   // New block

@@ -39,6 +39,13 @@ export function readConfig(saved, defaults) {
     }];
   }));
   if (!isColor(config.colors) && !/^random:\d+$/.test(config.colors)) config.colors = "";
+  if (Array.isArray(config.netTypes)) config.netTypes = config.netTypes.filter((type) => typeof type === "string").slice(0, 30);
+  if ("netColor" in defaults && !["group", "type", "card"].includes(config.netColor)) config.netColor = defaults.netColor;
+  if ("netSize" in defaults && !["links", "bridges"].includes(config.netSize)) config.netSize = defaults.netSize;
+  if ("netHubs" in defaults && (!Number.isFinite(config.netHubs) || config.netHubs < 0)) config.netHubs = defaults.netHubs;
+  if (Array.isArray(config.chain)) {
+    config.chain = config.chain.filter(Array.isArray).map((types) => types.filter((type) => typeof type === "string")).slice(0, 9);
+  }
   return config;
 }
 

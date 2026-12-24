@@ -22,6 +22,158 @@ export default {
   layoutPlan: "عرض الكتل",
   // Capability map
   layoutColumns: "خريطة القدرات",
+  // Chord diagram
+  layoutChord: "مخطط الأوتار",
+  // Sunburst
+  layoutSunburst: "مخطط الشمس",
+  // Sankey diagram
+  layoutSankey: "مخطط سانكي",
+  // To the end
+  repeat: "حتى النهاية",
+  // Repeat the levels to the end of the chain
+  repeatOff: "كرّر المستويات حتى نهاية السلسلة",
+  // The levels repeat until the chain ends; a loop stops it
+  repeatOn: "تتكرر المستويات حتى تنتهي السلسلة، وتوقفها الحلقة",
+  // Direction
+  flowWay: "الاتجاه",
+  // With the flows
+  flowDown: "باتجاه التدفقات",
+  // Against the flows
+  flowUp: "عكس التدفقات",
+  // Both ways
+  flowBoth: "في الاتجاهين",
+  // Only flows linked to
+  throughLabel: "التدفقات المرتبطة بـ فقط",
+  // Any card
+  throughAny: "أي بطاقة",
+  // Click a card: it opens on the side and what it is linked to lights up.
+  netHint: "انقر على بطاقة: تُفتح جانبًا ويضيء ما يرتبط بها.",
+  // Links around
+  netAroundLabel: "الروابط حولها",
+  // {n} away
+  netSteps: "على بعد {n}",
+  // No other card is linked to it.
+  netAlone: "لا ترتبط بها أي بطاقة أخرى.",
+  // Back
+  back: "السابق",
+  // Forward
+  forward: "التالي",
+  // View
+  view: "العرض",
+  // Maps
+  familyMap: "خرائط",
+  // Links
+  familyLinks: "روابط",
+  // Cross
+  familyCross: "تقاطع",
+  // Network
+  layoutNetwork: "الشبكة",
+  // Cross grid
+  layoutGrid: "شبكة متقاطعة",
+  // Cards in nested blocks
+  layoutPlanHelp: "البطاقات في كتل متداخلة",
+  // Blocks as columns, like a capability map
+  layoutColumnsHelp: "الكتل كأعمدة، مثل خريطة القدرات",
+  // Blocks as rings, zoom by clicking
+  layoutSunburstHelp: "الكتل كحلقات، تكبير بالنقر",
+  // Pairs of linked cards around a circle
+  layoutChordHelp: "أزواج البطاقات المرتبطة حول دائرة",
+  // Flows from the blocks to the linked cards, level by level
+  layoutSankeyHelp: "التدفقات من الكتل إلى البطاقات المرتبطة، مستوى بعد مستوى",
+  // All the cards on one map, linked ones close together, with the groups they form
+  layoutNetworkHelp: "كل البطاقات على خريطة واحدة، المرتبطة متقاربة، مع المجموعات التي تشكلها",
+  // Cards in the cells of two dimensions of your choice
+  layoutGridHelp: "البطاقات في خانات بعدين من اختيارك",
+  // Rows
+  gridRows: "الصفوف",
+  // Columns
+  gridCols: "الأعمدة",
+  // Swap rows and columns
+  gridSwap: "تبديل الصفوف والأعمدة",
+  // Cells
+  gridCells: "الخانات",
+  // Cards
+  gridCards: "البطاقات",
+  // Number
+  gridCount: "العدد",
+  // Show “Not set”
+  gridEmpty: "إظهار «غير محدد»",
+  // {n} cards have no value for the rows or the columns.
+  gridLeft: "{n} بطاقات بلا قيمة للصفوف أو الأعمدة.",
+  // Show only this one
+  gridOnlyThis: "إظهار هذا فقط",
+  // Show them all
+  gridShowAll: "إظهار الكل",
+  // With the cards of
+  netWith: "مع بطاقات",
+  // Colour
+  netColor: "اللون",
+  // Groups found
+  netGroups: "المجموعات المكتشفة",
+  // Card type
+  netType: "نوع البطاقة",
+  // Colour cards by
+  netCard: "تلوين البطاقات حسب",
+  // Size
+  netSize: "الحجم",
+  // Number of links
+  netSizeLinks: "عدد الروابط",
+  // Bridge between groups
+  netSizeBridges: "جسر بين المجموعات",
+  // Hubs
+  netHubs: "المحاور",
+  // All kept
+  netHubsKeep: "الإبقاء على الكل",
+  // Left out above {n} links
+  netHubsAbove: "استبعاد ما فوق {n} روابط",
+  // Fewer links around
+  netLess: "روابط أقل حولها",
+  // More links around
+  netMore: "روابط أكثر حولها",
+  // Path to
+  netPathTo: "مسار إلى",
+  // Click a group to keep only it:
+  netGroupsHint: "انقر على مجموعة لإبقائها وحدها:",
+  // {cards} cards, {links} links, {groups} groups
+  netCounts: "{cards} بطاقات، {links} روابط، {groups} مجموعات",
+  // {n} cards without these links are not shown
+  netLonely: "{n} بطاقات بلا هذه الروابط غير معروضة",
+  // left out as hubs: {names}
+  netRemoved: "مستبعدة كمحاور: {names}",
+  // Export as CSV
+  exportCsv: "تصدير بصيغة CSV",
+  // Export as PNG
+  exportPng: "تصدير بصيغة PNG",
+  // All blocks
+  allBlocks: "كل الكتل",
+  // Back up
+  zoomOutBlock: "رجوع للأعلى",
+  // Click a block to zoom on it, a card to open it on the side.
+  sunburstHint: "انقر على كتلة لتكبيرها، وعلى بطاقة لفتحها على الجانب.",
+  // Open the card
+  openCard: "فتح البطاقة",
+  // Whole view
+  wholeView: "العرض الكامل",
+  // Clear the selection
+  clearSelection: "مسح التحديد",
+  // Linked by
+  linkedBy: "مرتبطة عبر",
+  // Direct links
+  linkDirect: "روابط مباشرة",
+  // Through {name}
+  linkVia: "عبر {name}",
+  // Level {n}: linked to
+  thenLinkedTo: "المستوى {n}: مرتبط بـ",
+  // Add a link level
+  addLevel: "إضافة مستوى ارتباط",
+  // Remove this level
+  removeLevel: "إزالة هذا المستوى",
+  // {n} links
+  linkCount: "{n} روابط",
+  // No links between these cards.
+  noLinks: "لا توجد روابط بين هذه البطاقات.",
+  // {n} cards without links are not shown.
+  unlinkedHidden: "لا تُعرض {n} بطاقات بلا روابط.",
   // Colour cards by
   colorBy: "تلوين البطاقات حسب",
   // Block colour
@@ -116,8 +268,12 @@ export default {
   placeClear: "تخطيط تلقائي",
   // Move cards
   moveCards: "نقل البطاقات",
-  // Drag a card to its new block, or click it to choose the block. The change is saved on the card.
-  moveHint: "اسحب بطاقة إلى كتلتها الجديدة، أو انقر عليها لاختيار الكتلة. يُحفظ التغيير في البطاقة.",
+  // Drag a card to its new block, or click it to see the card and choose its block. The change is saved on the card.
+  moveHint: "اسحب بطاقة إلى كتلتها الجديدة، أو انقر عليها لعرض البطاقة واختيار كتلتها. يُحفظ التغيير في البطاقة.",
+  // Drag a card to another cell: its value for the rows or the columns changes on the card. A click still opens it.
+  moveHintGrid: "اسحب بطاقة إلى خلية أخرى: تتغير قيمتها للصفوف أو الأعمدة على البطاقة. وما زالت النقرة تفتحها.",
+  // This card cannot be moved that way: one of the two axes cannot be changed, or you may not change it.
+  gridMoveNo: "لا يمكن نقل هذه البطاقة بهذه الطريقة: أحد المحورين غير قابل للتغيير، أو لا يحق لك تغييره.",
   // Move “{card}”
   moveCard: "نقل «{card}»",
   // New block
