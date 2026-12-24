@@ -90,6 +90,22 @@ INDEX_FORMAT = "turbo-ea-community-extensions-index"
 INDEX_FORMAT_VERSION = 1
 MAX_INDEX_ENTRIES = 2000
 
+# --- Dependabot security updates (merged automatically, see automerge.py) ----------------
+
+DEPENDABOT_LOGIN = "dependabot[bot]"
+DEPENDABOT_ID = 49699333
+# dependabot/<ecosystem>/<directory>/<group>-<digest>, from .github/dependabot.yml.
+SECURITY_UPDATE_BRANCH_PREFIX = "dependabot/pip/tools/tooling-security-"
+# The only files such an update may change (without an owner in .github/CODEOWNERS).
+PINNED_REQUIREMENTS = frozenset(
+    {
+        "tools/requirements.txt",
+        "tools/requirements-dev.txt",
+        "tools/requirements-lint.txt",
+        "tools/requirements-scan.txt",
+    }
+)
+
 # --- required checks: check-run name -> the workflow file that must have produced it -----
 
 REQUIRED_CHECKS: dict[str, str] = {

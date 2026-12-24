@@ -1,9 +1,9 @@
-"""Merge submission pull requests that passed every required check.
+"""Merge submissions and Dependabot security updates that passed every required check.
 
 Runs from the default branch's workflow definition with a write token. It never checks out,
 reads or runs a pull request's files from disk: everything is re-derived from the API; the
-event that woke it up is at most a hint about which pull request to look at. A pull request
-is merged only when
+event that woke it up is at most a hint about which pull request to look at. A submission is
+merged only when
 
 - it is open, not a draft, and targets ``main`` of this repository;
 - every changed path (old and new names) is inside the author's own paths, so it touches no
@@ -22,6 +22,18 @@ empty message. Pinning the head keeps the result sound although the checks valid
 merge of the head with ``main``: a push to the branch makes the merge fail, a change on
 ``main`` to anything the checks depend on makes the results stale, and a change on ``main``
 to another author's folder cannot change what this pull request's own folder contains.
+
+A pull request by Dependabot is never treated as a submission. It is merged, in the same way,
+only when it is a security update of the pinned requirements:
+
+- it is open, not a draft, and targets ``main`` of this repository;
+- its author is Dependabot's own account (numeric id, login and type);
+- its branch is in this repository and is one of the security group's, so not a version update
+  or a GitHub Actions update, which the owner reviews;
+- it only modifies files of ``PINNED_REQUIREMENTS`` (adds, removes and renames none);
+- every commit is by Dependabot's account and has a signature GitHub verified, so a commit
+  somebody else added to the branch leaves it to the owner;
+- the required checks hold exactly as for a submission.
 """
 
 from __future__ import annotations
@@ -34,12 +46,16 @@ from typing import Any
 from community.github import GitHub, parse_time
 from community.limits import (
     DEFAULT_BRANCH,
+    DEPENDABOT_ID,
+    DEPENDABOT_LOGIN,
     KEY_RE,
     MAX_PR_FILES,
+    PINNED_REQUIREMENTS,
     REQUIRED_CHECKS,
+    SECURITY_UPDATE_BRANCH_PREFIX,
     VERSION_RE,
 )
-from community.ownership import KIND_SUBMISSION, classify
+from community.ownership import KIND_SUBMISSION, changed_paths, classify
 from community.records import JSONProblemError, Publisher, loads_strict, parse_publisher
 
 #: A result older than this is not trusted (the rules or the world may have moved).
@@ -188,6 +204,46 @@ def merge_title(
     return f"Submission from {login}: {listed} (#{number})", None
 
 
+def security_update_problems(
+    api: GitHub, repo: str, pr: dict[str, Any], files: list[dict[str, Any]]
+) -> list[str]:
+    """Why a pull request by Dependabot's account id is not a security update that may merge
+    without review (the required checks are judged separately)."""
+    user, head = pr["user"], pr["head"]
+    if user.get("login") != DEPENDABOT_LOGIN or user.get("type") != "Bot":
+        return ["the author has Dependabot's id but not its login and type"]
+    if (head.get("repo") or {}).get("full_name") != repo:
+        return [f"Dependabot's branches are in {repo}, this one is not"]
+    if not str(head.get("ref") or "").startswith(SECURITY_UPDATE_BRANCH_PREFIX):
+        return ["a Dependabot version update or GitHub Actions update; the owner reviews it"]
+    if (
+        not files
+        or not set(changed_paths(files)) <= PINNED_REQUIREMENTS
+        or any(f.get("status") != "modified" for f in files)
+    ):
+        return ["it does more than modify the pinned requirement files; the owner reviews it"]
+    commits = api.list_pull_commits(repo, int(pr["number"]))
+    if not commits or len(commits) != int(pr.get("commits", -1)):
+        return ["commit list is empty or incomplete"]
+    for c in commits:
+        verification = (c.get("commit") or {}).get("verification") or {}
+        if (c.get("author") or {}).get("id") != DEPENDABOT_ID:
+            return [f"commit {str(c.get('sha'))[:12]} is not by Dependabot"]
+        if verification.get("verified") is not True:
+            return [f"commit {str(c.get('sha'))[:12]} has no verified signature"]
+    return []
+
+
+def _accept(api: GitHub, repo: str, verdict: Verdict, title: str) -> Verdict:
+    """Mark ``verdict`` eligible, unless the head moved since it was read."""
+    if api.get_pull(repo, verdict.number)["head"]["sha"] != verdict.head_sha:
+        verdict.reasons.append("the head commit moved while checking")
+        return verdict
+    verdict.title = title
+    verdict.eligible = True
+    return verdict
+
+
 def evaluate(
     api: GitHub,
     repo: str,
@@ -212,6 +268,14 @@ def evaluate(
         return verdict
     login = str(pr["user"]["login"])
     author_id = int(pr["user"]["id"])
+    if author_id == DEPENDABOT_ID:
+        reasons += security_update_problems(api, repo, pr, files)
+        if not reasons:
+            reasons += checks_problems(api, repo, pr, now, stale_since)
+        if reasons:
+            return verdict
+        title = f"Security update of the pinned requirements (#{number})"
+        return _accept(api, repo, verdict, title)
     c = classify(files, login)
     if c.kind != KIND_SUBMISSION:
         reasons.append(
@@ -239,13 +303,7 @@ def evaluate(
     if title is None:
         reasons.append(str(problem))
         return verdict
-    again = api.get_pull(repo, number)
-    if again["head"]["sha"] != verdict.head_sha:
-        reasons.append("the head commit moved while checking")
-        return verdict
-    verdict.title = title
-    verdict.eligible = True
-    return verdict
+    return _accept(api, repo, verdict, title)
 
 
 def sweep(

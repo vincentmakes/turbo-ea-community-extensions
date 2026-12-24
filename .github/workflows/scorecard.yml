@@ -48,6 +48,22 @@ jobs:
         run: >-
           scorecard --repo="github.com/$REPO" --format=sarif --show-details
           --policy=tools/scorecard-policy.yml > scorecard.sarif
+      - name: Print the findings
+        # In the job log, so they can be read without access to the code scanning API. A message
+        # is put on one line after its rule id, so no part of it starts a workflow command.
+        run: |
+          python3 -I - <<'PY'
+          import json
+
+          with open("scorecard.sarif", encoding="utf-8") as fh:
+              runs = json.load(fh).get("runs") or []
+          results = [r for run in runs for r in run.get("results") or []]
+          for r in results:
+              text = " ".join(str((r.get("message") or {}).get("text", "")).split())
+              print(f"{r.get('ruleId')}: {text}")
+          if not results:
+              print("no findings")
+          PY
       - name: Upload to the Security tab
         uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
         with:

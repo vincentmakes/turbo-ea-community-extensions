@@ -1,4 +1,9 @@
 # Security scanners on the repository itself. All three jobs gate (required checks).
+#
+# A new advisory in the pinned tooling is a property of `main`, not of a contributor's pull
+# request, so it must not fail one that changes nothing there. `main` is audited every day and
+# on every push; a pull request is audited only when it changes the pinned requirements
+# (tools/requirements*) or the accepted findings (tools/osv-scanner.toml).
 name: Security
 
 on:
@@ -7,7 +12,7 @@ on:
   push:
     branches: [main]
   schedule:
-    - cron: "17 4 * * 2"
+    - cron: "17 4 * * *"
   workflow_dispatch:
 
 permissions: {}
@@ -45,6 +50,8 @@ jobs:
           gitleaks git . --config .gitleaks.toml --log-opts="$range" \
             --redact --no-banner --exit-code 1
 
+  # The job always runs, because it is a required check. pip-audit and OSV-Scanner run when the
+  # step "Decide whether..." says so (the reason is in the header); Bandit always runs.
   dependencies:
     name: Dependency audit
     runs-on: ubuntu-latest
@@ -54,13 +61,20 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 2 # the merge commit and its parents, for audit-scope.sh
           persist-credentials: false
+      - name: Decide whether to audit the pinned requirements
+        id: scope
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+        run: bash tools/scanners/audit-scope.sh
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.13"
       - name: Install pip-audit and Bandit (hash-pinned)
         run: python -m pip install --only-binary ':all:' --require-hashes -r tools/requirements-scan.txt
       - name: pip-audit on every pinned requirements file
+        if: steps.scope.outputs.audit == 'true'
         # Accepted findings (with reasons and an expiry) live in tools/osv-scanner.toml, shared
         # with OSV-Scanner below; expired entries are left out and fail again.
         run: |
@@ -72,8 +86,10 @@ jobs:
       - name: Bandit on the tooling
         run: bandit -q -r tools -x tools/teax.py -ll -ii
       - name: Install OSV-Scanner (go install, checksum-database verified)
+        if: steps.scope.outputs.audit == 'true'
         run: bash tools/scanners/install-go-tools.sh osv-scanner
       - name: OSV-Scanner on the tooling's lockfiles
+        if: steps.scope.outputs.audit == 'true'
         run: osv-scanner scan source --recursive tools
 
   workflows:

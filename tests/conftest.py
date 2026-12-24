@@ -230,6 +230,7 @@ class FakeGitHub:
     users: dict[str, dict[str, Any]] = field(default_factory=dict)
     pulls: dict[int, dict[str, Any]] = field(default_factory=dict)
     files: dict[int, list[dict[str, Any]]] = field(default_factory=dict)
+    commits: dict[int, list[dict[str, Any]]] = field(default_factory=dict)
     #: login -> merge times (for count_merged_by)
     merges: dict[str, list[datetime]] = field(default_factory=dict)
     #: head sha -> workflow runs; suite id -> check runs
@@ -262,6 +263,9 @@ class FakeGitHub:
 
     def list_pull_files(self, repo: str, number: int) -> list[dict[str, Any]]:
         return self.files.get(number, [])
+
+    def list_pull_commits(self, repo: str, number: int) -> list[dict[str, Any]]:
+        return self.commits.get(number, [])
 
     def list_open_pulls(self, repo: str) -> list[dict[str, Any]]:
         return [p for p in self.pulls.values() if p.get("state", "open") == "open"]

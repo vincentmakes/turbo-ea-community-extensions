@@ -2,6 +2,12 @@
 # and for the pinned GitHub Actions. Security updates are switched on in the repository's
 # settings (docs/owner-setup.md) and are opened as soon as an advisory appears.
 #
+# Security updates of the Python requirements arrive on branches
+# `dependabot/pip/tools/tooling-security-...`. The auto-merge job merges one when it changes only
+# the pinned requirement files and every required check passes (tools/community/automerge.py,
+# which recognises it by that branch name: rename the group in both places). The owner reviews
+# version updates and GitHub Actions updates.
+#
 # The scanners built with `go install` (tools/scanners/install-go-tools.sh) are pinned in that
 # script and are bumped by hand; Dependabot does not read it.
 version: 2
@@ -12,6 +18,10 @@ updates:
       interval: "monthly"
     groups:
       tooling:
+        applies-to: version-updates
+        patterns: ["*"]
+      tooling-security:
+        applies-to: security-updates
         patterns: ["*"]
     commit-message:
       prefix: "chore(deps)"

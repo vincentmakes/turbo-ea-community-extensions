@@ -58,8 +58,10 @@ policies:
   License:
     score: 9
     mode: enforced
+  # Scorecard scores a repository younger than 90 days 0, whatever its activity. This one was
+  # created on 2026-12-14; restore the threshold to 1 after 2027-03-14.
   Maintained:
-    score: 1
+    score: 0
     mode: enforced
   # Submissions merge with zero approvals by design, and the repository has one maintainer.
   Code-Review:

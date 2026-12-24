@@ -152,7 +152,8 @@ def validate_pr(
             KIND_NONE,
             notes=[
                 "Not a submission: nothing under extensions/ or publishers/ changed. "
-                "It is never merged automatically; the owner reviews it."
+                "The owner reviews it, unless it is a Dependabot security update that the "
+                "auto-merge job accepts."
             ],
         )
     report = Report(c.kind, list(c.problems))

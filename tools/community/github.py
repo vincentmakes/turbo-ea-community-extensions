@@ -27,6 +27,8 @@ class GitHub(Protocol):
 
     def list_pull_files(self, repo: str, number: int) -> list[dict[str, Any]]: ...
 
+    def list_pull_commits(self, repo: str, number: int) -> list[dict[str, Any]]: ...
+
     def list_open_pulls(self, repo: str) -> list[dict[str, Any]]: ...
 
     def count_merged_by(self, repo: str, login: str, since: datetime) -> int: ...
@@ -111,6 +113,10 @@ class HttpGitHub:
 
     def list_pull_files(self, repo: str, number: int) -> list[dict[str, Any]]:
         return self._paged(f"/repos/{repo}/pulls/{int(number)}/files", {})
+
+    def list_pull_commits(self, repo: str, number: int) -> list[dict[str, Any]]:
+        # The API lists at most 250 commits; the caller compares with the pull request's count.
+        return self._paged(f"/repos/{repo}/pulls/{int(number)}/commits", {})
 
     def list_open_pulls(self, repo: str) -> list[dict[str, Any]]:
         return self._paged(f"/repos/{repo}/pulls", {"state": "open", "sort": "created"})
