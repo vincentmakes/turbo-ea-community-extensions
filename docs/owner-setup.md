@@ -62,10 +62,10 @@ auto-merge and publish jobs run only there.
    - CodeQL: **default setup off**. `codeql.yml` is the advanced setup; with both on, the
      uploads conflict.
    - While the repository is private, CodeQL does not upload its results to the Security tab
-     (it still analyses and gates every pull request), and Scorecard is skipped: its runs show
-     as skipped. GitHub offers code scanning on a private repository only with a paid plan.
-     Both start uploading on their own once the repository is public; there is nothing to
-     change.
+     (it still analyses and gates every pull request), and Scorecard and the Security report are
+     skipped: their runs show as skipped. GitHub offers code scanning on a private repository
+     only with a paid plan. All of it starts on its own once the repository is public; there is
+     nothing to change.
 5. **Make the repository public** (Settings → General → Danger zone). Submissions need forks,
    and the index is read from the public `dist` branch.
 6. **Labels**: create a label `report` (the issue form applies it).
@@ -223,10 +223,26 @@ from `https://raw.githubusercontent.com/vincentmakes/turbo-ea-community-extensio
 - A test submission from the same account (a `publishers/<login>.json` and a data extension
   under `extensions/<login>/`): every required check passes and no review is requested.
   Leave it open; it is merged in §6.
-- Scorecard runs weekly and does not gate; read its results under Security → Code scanning, or
-  in the job log (step "Print the findings"). While the repository is private its runs show as
-  skipped, and CodeQL uploads nothing to that tab; both start on their own once the repository
-  is public.
+- Scorecard runs daily and does not gate; read its results under Security → Code scanning, or
+  in the job log (step "Print the findings"; "Print the scores" shows the score of every
+  enforced check). While the repository is private its runs show as skipped, and CodeQL uploads
+  nothing to that tab; both start on their own once the repository is public.
+- **Open code scanning alerts**: Actions → Security report → Run workflow. The summary of the
+  run lists every open alert on `main` and the newest analysis of each tool, and is publicly
+  readable like its log. It also runs daily.
+  A failed run means that the alerts could not be read, not that there are none.
+- **Dismissing an alert** is up to you, because nothing in this repository does it: Security →
+  Code scanning → the alert → Dismiss alert, with a reason. Dismiss only what needs no change; an alert that is fixed closes by itself at
+  the next analysis of `main`.
+- **Private vulnerability reports and the daily security agent**, once: from a second account,
+  send a harmless test report (Security → Report a vulnerability) and check that the agent's
+  next report to you mentions it; then close it. GitHub shows an unpublished report only to an
+  administrator, a security manager or a collaborator on the report, and gives anybody else an
+  empty list without an error. So if the agent does not mention the test report, it cannot read
+  any: rely on GitHub's own notification.
+- **Secret scanning alerts** are in no report here, because GitHub gives them to no workflow
+  token. GitHub sends you an e-mail for one: check that your notification settings let it
+  through, and treat such an alert as a leaked secret (revoke it first).
 
 ## 6. Switch the library on
 

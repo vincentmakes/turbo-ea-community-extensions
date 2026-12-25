@@ -1,6 +1,7 @@
-# OpenSSF Scorecard: weekly, informational (not a required check). Results go to the
-# Security tab. The job is skipped while the repository is private, because the upload needs
-# code scanning, which GitHub offers on a private repository only with a paid plan.
+# OpenSSF Scorecard: daily, informational (not a required check). Results go to the Security
+# tab; the job log shows them too, with the score of every check the policy enforces. The job
+# is skipped while the repository is private, because the upload needs code scanning, which
+# GitHub offers on a private repository only with a paid plan.
 #
 # TODO(owner): pin ossf/scorecard-action to a commit SHA and use it instead of the CLI; it
 # could not be pinned verifiably when this was written (no SHA available in core's
@@ -10,7 +11,7 @@ name: Scorecard
 
 on:
   schedule:
-    - cron: "29 6 * * 0"
+    - cron: "33 3 * * *"
   workflow_dispatch:
 
 permissions: {}
@@ -74,3 +75,39 @@ jobs:
         with:
           sarif_file: scorecard.sarif
           category: scorecard
+      # The SARIF file holds no score of a check that meets its threshold, and those scores say
+      # when a threshold lowered for a time can go back up. So the checks run a second time, as
+      # JSON: `--checks` names every check tools/scorecard-policy.yml enforces (a test compares
+      # the two). This comes after the upload, with its own time limit, and may fail: nothing
+      # here can stop the upload or turn the job red.
+      - name: Read the scores
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        timeout-minutes: 3
+        env:
+          GITHUB_AUTH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: >-
+          scorecard --repo="github.com/$REPO" --format=json
+          --checks=Token-Permissions,Branch-Protection,Dangerous-Workflow,Pinned-Dependencies,Security-Policy,SAST,Binary-Artifacts,Dependency-Update-Tool,Vulnerabilities,CI-Tests,License,Maintained
+          > scorecard.json
+      - name: Print the scores
+        if: ${{ !cancelled() }}
+        # One line per check: "score <check> <score>", 0 to 10, or -1 when Scorecard could not
+        # tell. Same contract as "Print the findings": no line is a workflow command, and
+        # whatever is wrong with the file, the step says so and passes.
+        run: |
+          python3 -I - <<'PY'
+          import json
+
+          try:
+              with open("scorecard.json", encoding="utf-8") as fh:
+                  checks = json.load(fh).get("checks") or []
+              for c in checks:
+                  text = f"score {c.get('name')} {c.get('score')}"
+                  print(" ".join(text.split()).replace("##[", "## ["))
+              if not checks:
+                  print("no scores")
+          except Exception as exc:
+              print(f"scorecard.json cannot be read: {type(exc).__name__}")
+          PY

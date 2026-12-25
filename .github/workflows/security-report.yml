@@ -1,0 +1,46 @@
+# Print the open code scanning alerts on main (CodeQL, Scorecard) and the newest analyses
+# behind them to the job log and the run summary, so they can be read where the Security tab
+# and its API cannot. Informational: the run fails only when the alerts could not be read.
+#
+# It covers code scanning only. A workflow token cannot read secret scanning alerts at all, and
+# Dependabot alerts are read directly (SECURITY_PIPELINE.md, "Who sees what, and who acts").
+#
+# The log format is fixed and documented in tools/community/security_report.py.
+#
+# The job is skipped while the repository is private, because GitHub offers code scanning on a
+# private repository only with a paid plan.
+name: Security report
+
+on:
+  schedule:
+    - cron: "49 4 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+# Never cancel a run that has started: whoever started it by hand is waiting for its log. One
+# more start waits for it; a further one replaces the one that waits.
+concurrency:
+  group: security-report
+  cancel-in-progress: false
+
+jobs:
+  report:
+    name: Security report
+    if: ${{ !github.event.repository.private }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      security-events: read # list the code scanning alerts and analyses
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # No setup-python and no dependency: the report uses the standard library only and runs on
+      # the runner image's python3 (3.11 or newer).
+      - name: Print the open alerts and the newest analyses
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          PYTHONPATH: tools
+        run: python3 -P -m community.cli security-report

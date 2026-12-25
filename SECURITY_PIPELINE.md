@@ -11,7 +11,8 @@ live in [`tools/community/limits.py`](tools/community/limits.py).
 | CI (`ci.yml`) | `pull_request`, push to `main`, weekly | read-only | none | yes |
 | Security (`security.yml`) | `pull_request`, push to `main`, daily | read-only | none | yes |
 | CodeQL (`codeql.yml`) | `pull_request`, push to `main`, weekly | read; upload on `main` | none | yes |
-| Scorecard (`scorecard.yml`) | weekly | read; SARIF upload | none | no (informational) |
+| Scorecard (`scorecard.yml`) | daily, manual | read; SARIF upload | none | no (informational) |
+| Security report (`security-report.yml`) | daily, manual | read (contents, code scanning alerts) | none | no (informational) |
 | Auto-merge submissions (`automerge.yml`) | `workflow_run`, every 30 min | contents + pull-requests write | none | — |
 | Publish index (`publish.yml`) | hourly, manual, push of `revoked.json` | contents write | `COMMUNITY_SIGNING_KEY` (environment `publish`, `main` only), in the "Build new versions" step only | — |
 
@@ -141,7 +142,73 @@ the workflows (`actions`). On a pull request the SARIF results gate through
 `community.cli sarif-gate`: any result of level `error` or with a security severity of 4.0
 or more fails. Upload happens on `main` and weekly; a pull request from a fork has no token
 that could upload. While the repository is private nothing is uploaded (GitHub's code scanning
-needs a paid plan there) and the Scorecard job is skipped; the gate runs either way.
+needs a paid plan there) and the Scorecard and Security report jobs are skipped; the gate runs
+either way.
+
+## Scorecard
+
+OpenSSF Scorecard runs daily on `main` and gates nothing. A check that scores below its
+threshold in `tools/scorecard-policy.yml` becomes an alert in the Security tab. The job log
+shows each finding (step "Print the findings") and one line `score <check> <score>` for every
+check the policy enforces (step "Print the scores"): 0 to 10, or -1 when Scorecard could not
+tell. The SARIF file leaves out the score of a check that meets its threshold, so the scores
+come from a second run in JSON format. It comes after the upload and may fail without failing
+the job.
+
+The policy names the 18 default checks, reports twelve of them and switches off Code-Review,
+Contributors, Fuzzing, CII-Best-Practices, Packaging and Signed-Releases on purpose (reasons in
+the file). Two thresholds sit at the highest score the design allows: SAST at 7, because
+pull-request scans are not uploaded (a fork's token cannot upload), and Branch-Protection at 3,
+because the `main` ruleset requires no approvals so that submissions merge automatically. Two
+are lowered for a time, because only time can raise the score:
+
+| Check | Threshold | Why | Restore |
+|---|---|---|---|
+| Maintained | 0 | Scorecard scores a repository younger than 90 days 0, whatever its activity | to 1 after 2027-03-14 |
+| CI-Tests | 9 | Pull request #1 was merged before the checks existed: 15 of 16 merged pull requests were checked on 2026-12-25 | to 10 once the job prints `score CI-Tests 10` |
+
+Nothing restores a threshold by itself; it takes a pull request that the owner merges. A test
+pins every threshold.
+
+## Security report
+
+`community.cli security-report` prints the open code scanning alerts on `main` and, for each
+tool and category, the newest analysis with its time, commit, number of results and any error
+GitHub reports, to the job log and the run summary. GitHub shows code scanning alerts only to
+people with write access and to tokens with the `security-events` permission. The log and the
+summary of a run in a public repository are publicly readable, so this publishes the open
+alerts. The log format is fixed (`tools/community/security_report.py`).
+
+- The token can read the repository and the code scanning alerts and change nothing. The job
+  installs nothing and checks out only the branch it runs on, `main` on the schedule.
+- Rule names, paths and messages can come from submitted code. Each is cut to a maximum length
+  and kept to one field of one line, and is escaped in the summary, so that neither markup nor
+  a web or e-mail address in it becomes a link. The only links the report itself writes point to
+  alerts of this repository. A mention or reference in GitHub's own notation (`@name`, `#1`, a
+  commit id) can still be linked by GitHub, to a page on GitHub.
+- The first line names the commit the report ran on, to compare with the commit of each
+  analysis. They differ after an automatic merge, for which GitHub starts no push workflow,
+  until the next CodeQL and Scorecard runs.
+- At most 1000 alerts and the newest 300 analyses are read. When there are more analyses, the
+  report says how far back it read, and calls the list incomplete only when that is less than 8
+  days, because CodeQL runs at least weekly.
+- The run fails only when the alerts or the analyses could not be read, and then prints no
+  count, so a failed run never looks like "no alerts". A complete log ends with
+  `report complete`.
+
+## Who sees what, and who acts
+
+"The daily agent" is the owner's daily security agent: a scheduled assistant that runs outside
+this repository and has no merge rights.
+
+| What | Where it is seen | Who acts |
+|---|---|---|
+| Code scanning alerts (CodeQL, Scorecard) | Security tab; printed by the Security report workflow, where the daily agent reads them | For a finding in the Python tooling, the tests or the documents the daily agent opens a pull request and the owner merges it. A finding in a workflow or a setting it reports to the owner, with the change to make. The owner dismisses false positives |
+| Dependabot alerts and pull requests | GitHub; the daily agent reads them directly | Security updates of `tools/requirements-dev.txt`, `-lint.txt` and `-scan.txt` merge automatically (see Auto-merge); the rest is the owner's |
+| Private vulnerability reports | Security tab; the daily agent reads them only if its access allows (see Known gaps) and reports to the owner only | The owner; never through a public pull request, which would reveal the report |
+| Listing reports (issues with the label `report`) | Issues; the daily agent assesses them | For a harmful listing the daily agent opens the pull request on `revoked.json`; the owner merges it |
+| Runs on `main` | Actions; the daily agent reads failed jobs and the warnings of Publish | The owner |
+| Secret scanning alerts | Security tab; GitHub notifies the owner. Neither a workflow token nor the daily agent can read them. Push protection is on | The owner |
 
 ## Auto-merge
 
@@ -299,16 +366,20 @@ index did not change (`--changed-flag`).
   no pinned SHA available yet (`TODO(owner)` in `scorecard.yml`). Because the CLI is run
   directly, the job sets the `ENABLE_SARIF` switch and passes the policy
   `tools/scorecard-policy.yml` itself; without them the CLI refuses SARIF output (the action
-  brings both on its own). The policy names the 18 default checks, reports twelve of them and
-  switches off Code-Review, Contributors, Fuzzing, CII-Best-Practices, Packaging and
-  Signed-Releases on purpose (reasons in the file). Two thresholds sit at the highest score
-  the design allows: SAST at 7, because pull-request scans are not uploaded (a fork's token
-  cannot upload), and Branch-Protection at 3, because the `main` ruleset requires no approvals
-  so that submissions merge automatically. Maintained is at 0 until 2027-03-14, because Scorecard
-  scores a repository younger than 90 days 0 whatever its activity. A test pins every threshold.
-  The job also prints every finding to its log. The Go toolchain is the runner's own (the
-  tools it builds are pinned and checked against Go's checksum database). Dependabot does not
-  watch the Go-installed tools.
+  brings both on its own). The Go toolchain is the runner's own (the tools it builds are pinned
+  and checked against Go's checksum database). Dependabot does not watch the Go-installed tools.
+- **Secret scanning alerts are the owner's alone.** GitHub gives them neither to a workflow
+  token nor to the daily agent, so no report here mentions them. Only GitHub's own notification
+  tells the owner of one.
+- **Nothing in this repository dismisses an alert; the owner does.** Until then an alert that
+  needs no change stays open and stays in every report. The tokens of the CodeQL and Scorecard
+  jobs could dismiss one, because uploading results needs `security-events: write`; no step
+  does.
+- **The daily agent may not see private vulnerability reports.** GitHub returns an unpublished
+  report only to an administrator, a security manager or a collaborator on that report. With any
+  other access the list is empty, without an error, so "no reports" and "no access" look the
+  same. Until the owner has confirmed it once with a test report (`docs/owner-setup.md` §5),
+  count on GitHub's own notification only.
 - **Automatic security updates are not reviewed.** An auto-merged security update of the scan,
   dev or lint pins is installed, unreviewed and with no cooldown, by the pull-request checks
   (read-only token, no secret), including the scanners that decide whether a submission

@@ -248,6 +248,11 @@ class FakeGitHub:
     merge_changes_tools: bool = False
     fail_merges: set[int] = field(default_factory=set)
     fail_pulls: set[int] = field(default_factory=set)
+    #: open code scanning alerts and analyses of main, and whether the page bound was not hit
+    alerts: list[dict[str, Any]] = field(default_factory=list)
+    alerts_complete: bool = True
+    analyses: list[dict[str, Any]] = field(default_factory=list)
+    analyses_complete: bool = True
     _reads: dict[int, int] = field(default_factory=dict)
 
     def add_user(self, login: str, uid: int, age_days: int = 400, kind: str = "User") -> None:
@@ -301,6 +306,14 @@ class FakeGitHub:
             self.main_changes["tools"] = NOW
         self.merged.append((number, sha, title, message))
         return {"merged": True}
+
+    def list_code_scanning_alerts(self, repo: str, ref: str) -> tuple[list[dict[str, Any]], bool]:
+        return self.alerts, self.alerts_complete
+
+    def list_code_scanning_analyses(
+        self, repo: str, ref: str, max_pages: int
+    ) -> tuple[list[dict[str, Any]], bool]:
+        return self.analyses, self.analyses_complete
 
 
 @dataclass

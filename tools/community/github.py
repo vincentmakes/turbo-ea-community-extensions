@@ -16,7 +16,10 @@ import urllib.request
 from datetime import UTC, datetime
 from typing import Any, Protocol
 
-_NEXT_LINK = re.compile(r'<([^>]+)>;\s*rel="next"')
+# One entry of a Link header (RFC 8288): "<url>" and its parameters, quoted or not.
+_PARAM = r"""\s*;\s*([\w!#$%&'*+.^`|~-]+)(?:\s*=\s*("[^"]*"|[^\s;,"]*))?"""
+_LINK_ENTRY = re.compile(rf"<([^>]*)>((?:{_PARAM})*)")
+PAGE_SIZE = 100
 MAX_PAGES = 10
 
 
@@ -45,6 +48,14 @@ class GitHub(Protocol):
         self, repo: str, number: int, sha: str, title: str, message: str
     ) -> dict[str, Any]: ...
 
+    def list_code_scanning_alerts(
+        self, repo: str, ref: str
+    ) -> tuple[list[dict[str, Any]], bool]: ...
+
+    def list_code_scanning_analyses(
+        self, repo: str, ref: str, max_pages: int
+    ) -> tuple[list[dict[str, Any]], bool]: ...
+
 
 def parse_time(value: str) -> datetime:
     return datetime.fromisoformat(value.replace("Z", "+00:00"))
@@ -56,6 +67,24 @@ class HttpError(RuntimeError):
         self.status = status
 
 
+class BadResponseError(RuntimeError):
+    """An answer that is JSON but not the list of objects the endpoint documents."""
+
+
+def next_link(headers: Any) -> str | None:
+    """The rel=next URL of a response's Link header, whatever the header's spelling."""
+    header = ", ".join(v for k, v in headers.items() if k.lower() == "link")
+    entries = _LINK_ENTRY.findall(header)
+    if header.strip() and not entries:
+        # Read as "no more pages", it would cut the list without a word.
+        raise BadResponseError("the API returned a Link header that cannot be read")
+    for url, params, *_ in entries:
+        for name, value in re.findall(_PARAM, params):
+            if name.lower() == "rel" and "next" in value.strip('"').lower().split():
+                return url
+    return None
+
+
 class HttpGitHub:
     def __init__(self, token: str | None = None, api_url: str | None = None):
         self.token = token if token is not None else os.environ.get("GITHUB_TOKEN", "")
@@ -65,7 +94,7 @@ class HttpGitHub:
         if not self.api_url.startswith("https://"):
             raise ValueError("the GitHub API URL must be https")
 
-    def _request(self, method: str, url: str, body: dict | None = None) -> tuple[Any, dict]:
+    def _request(self, method: str, url: str, body: dict | None = None) -> tuple[Any, Any]:
         if not url.startswith(self.api_url + "/"):
             raise ValueError(f"refusing to call {url}")
         data = json.dumps(body).encode() if body is not None else None
@@ -80,7 +109,7 @@ class HttpGitHub:
         try:
             with urllib.request.urlopen(req, timeout=30) as resp:  # noqa: S310  # nosec B310
                 raw = resp.read()
-                headers = dict(resp.headers)
+                headers = resp.headers
         except urllib.error.HTTPError as exc:
             raise HttpError(exc.code, exc.read().decode("utf-8", "replace")[:300]) from exc
         return (json.loads(raw) if raw else None), headers
@@ -92,18 +121,26 @@ class HttpGitHub:
         return self._request("GET", url)[0]
 
     def _paged(self, path: str, params: dict[str, Any], key: str | None = None) -> list[Any]:
+        return self._paged_upto(path, params, MAX_PAGES, key)[0]
+
+    def _paged_upto(
+        self, path: str, params: dict[str, Any], max_pages: int, key: str | None = None
+    ) -> tuple[list[Any], bool]:
+        """The items of at most ``max_pages`` pages, and whether that was all of them."""
         url: str | None = f"{self.api_url}{path}?" + urllib.parse.urlencode(
-            {**params, "per_page": 100}
+            {**params, "per_page": PAGE_SIZE}
         )
         items: list[Any] = []
         pages = 0
-        while url and pages < MAX_PAGES:
+        while url and pages < max_pages:
             payload, headers = self._request("GET", url)
-            items.extend(payload[key] if key else payload)
-            match = _NEXT_LINK.search(headers.get("Link", "") or headers.get("link", ""))
-            url = match.group(1) if match else None
+            page = payload[key] if key else payload
+            if not isinstance(page, list):
+                raise BadResponseError("the API did not return a list")
+            items.extend(page)
+            url = next_link(headers)
             pages += 1
-        return items
+        return items, url is None
 
     def get_user(self, login: str) -> dict[str, Any]:
         return self._get(f"/users/{urllib.parse.quote(login)}")
@@ -173,6 +210,26 @@ class HttpGitHub:
             "commit_message": message,
         }
         return self._request("PUT", url, body)[0]
+
+    def _code_scanning(
+        self, repo: str, what: str, params: dict[str, Any], max_pages: int
+    ) -> tuple[list[dict[str, Any]], bool]:
+        # Newest first. An error object or a stray item must not read as "nothing found".
+        params = {**params, "sort": "created", "direction": "desc"}
+        items, complete = self._paged_upto(f"/repos/{repo}/code-scanning/{what}", params, max_pages)
+        if not all(isinstance(item, dict) for item in items):
+            raise BadResponseError("the API did not return a list of objects")
+        return items, complete
+
+    def list_code_scanning_alerts(self, repo: str, ref: str) -> tuple[list[dict[str, Any]], bool]:
+        """The open alerts on ``ref``, and whether these are all of them."""
+        return self._code_scanning(repo, "alerts", {"state": "open", "ref": ref}, MAX_PAGES)
+
+    def list_code_scanning_analyses(
+        self, repo: str, ref: str, max_pages: int
+    ) -> tuple[list[dict[str, Any]], bool]:
+        """The newest analyses of ``ref``, and whether these are all of them."""
+        return self._code_scanning(repo, "analyses", {"ref": ref}, max_pages)
 
 
 class HttpPyPI:
