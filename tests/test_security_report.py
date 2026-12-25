@@ -3,16 +3,18 @@ summary, and that "could not read" never looks like "no alerts"."""
 
 import http.client
 import json
+import re
 import urllib.error
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from conftest import NOW, REPO
 
 from community import cli, security_report
-from community.github import MAX_PAGES, BadResponseError, HttpError, HttpGitHub
+from community.github import MAX_PAGES, BadResponseError, HttpError, HttpGitHub, next_link
 from community.output import field
 
+SHA = "F968568" + "a" * 33
 URL = f"https://github.com/{REPO}/security/code-scanning/"
 
 
@@ -47,10 +49,10 @@ def analysis(name, category, created="2026-12-24T03:43:00Z", results=0, **change
 
 
 def lines(github):
-    return security_report.log_lines(security_report.build(github, REPO, NOW))
+    return security_report.log_lines(security_report.build(github, REPO, SHA, NOW))
 
 
-HEAD = f"security report | {REPO} | refs/heads/main | 2026-12-14T12:00:00Z"
+HEAD = f"security report | {REPO} | refs/heads/main | f968568 | 2026-12-14T12:00:00Z"
 
 
 def test_no_alerts(github):
@@ -101,14 +103,83 @@ def test_the_newest_analysis_of_each_tool_and_category(github):
     ]
 
 
-def test_a_list_cut_at_the_page_bound_says_so(github):
-    github.alerts_complete = github.analyses_complete = False
+def test_alerts_cut_at_the_page_bound_say_so(github):
+    github.alerts_complete = False
     out = lines(github)
     assert out[2] == "alerts incomplete: only the newest 1000 were read"
-    assert out[4].startswith("analyses incomplete: only the newest 300 were read;")
     assert out[-1] == "report complete"
-    text = security_report.markdown(security_report.build(github, REPO, NOW))
-    assert "alerts incomplete" in text and "analyses incomplete" in text
+    report = security_report.build(github, REPO, SHA, NOW)
+    assert "alerts incomplete" in security_report.markdown(report)
+
+
+@pytest.mark.parametrize(
+    "oldest, incomplete",
+    [
+        ((NOW - timedelta(days=8)).strftime("%Y-%m-%dT%H:%M:%SZ"), False),
+        ((NOW - timedelta(days=8, seconds=-1)).strftime("%Y-%m-%dT%H:%M:%SZ"), True),
+        ("2026-13-01T00:00:00Z", True),
+        (None, True),
+    ],
+)
+def test_analyses_cut_at_the_page_bound_say_how_far_back_they_go(github, oldest, incomplete):
+    newest = [] if oldest is None else [analysis("CodeQL", "a", "2026-12-14T00:00:00Z")]
+    github.analyses = [*newest, analysis("CodeQL", "b", oldest)]
+    assert "read back" not in "\n".join(lines(github))
+    github.analyses_complete = False
+    if oldest and oldest.startswith("2026-13"):
+        github.analyses = github.analyses[1:]
+    out = lines(github)
+    notes = out[3 : next(i for i, line in enumerate(out) if line.startswith("analysis |"))]
+    assert notes[0] == f"analyses read back to {oldest or '-'}"
+    assert [n.split(":")[0] for n in notes[1:]] == ["analyses incomplete"] * incomplete
+    text = security_report.markdown(security_report.build(github, REPO, SHA, NOW))
+    assert "analyses read back to" in text and ("analyses incomplete" in text) == incomplete
+
+
+@pytest.mark.parametrize(
+    "sha, printed",
+    [
+        ("ABCDEF0" + "1" * 33, "abcdef0"),
+        ("abcdef0" + "1" * 57, "abcdef0"),
+        ("abcdef0" + "1" * 40, "-"),
+        ("abcdef0", "-"),
+        ("g" * 40, "-"),
+        ("", "-"),
+        (None, "-"),
+    ],
+)
+def test_commits_are_seven_lower_case_digits_or_a_dash(github, sha, printed):
+    github.analyses = [analysis("CodeQL", "a", commit_sha=sha)]
+    out = security_report.log_lines(security_report.build(github, REPO, sha, NOW))
+    assert out[0].split(" | ")[3] == out[3].split(" | ")[4] == printed
+
+
+@pytest.mark.parametrize(
+    "number", [True, "7", "7\n::error::x", -1, 1.5, 10**12, 10**40, None, [7], {"a": 1}]
+)
+def test_a_malformed_number_is_a_dash(github, number):
+    github.alerts = [
+        alert(number, most_recent_instance={"location": {"path": "a.py", "start_line": number}})
+    ]
+    github.analyses = [analysis("CodeQL", "a", results=number)]
+    out = lines(github)
+    assert out[2].startswith("alert | - | CodeQL | py/x | high | a.py | ")
+    assert out[4].endswith(" | results -")
+
+
+def test_both_forms_of_an_alert_address_are_printed(github):
+    short = f"https://github.com/{REPO}/code-scanning/7"
+    github.alerts = [alert(7, html_url=short), alert(8)]
+    out = lines(github)
+    assert out[2].endswith(f" | {short}") and out[3].endswith(f" | {URL}8")
+
+
+def test_a_value_that_is_not_text_is_a_dash(github):
+    github.alerts = [alert(1, {"a": 1}, rule={"id": ["x"], "severity": 3})]
+    github.analyses = [analysis(["x"], 5, error={"a": 1})]
+    out = lines(github)
+    assert out[2].startswith("alert | #1 | - | - | - | tools/a.py:12 | ")
+    assert out[4].startswith("analysis | - | - | ") and out[4].endswith(" | error: -")
 
 
 EVIL = "a\n::error::b\r##[group]c | `d` [e](https://evil.example) <img>\u2028\u202e" + "x" * 5000
@@ -121,6 +192,9 @@ EVIL = "a\n::error::b\r##[group]c | `d` [e](https://evil.example) <img>\u2028\u2
         "https://github.com/other/repo/security/code-scanning/1",
         f"{URL}1) [x](https://evil.example",
         f"{URL}1\n::error::x",
+        f"{URL}1/x",
+        f"https://github.com/{REPO}/other/code-scanning/1",
+        f"https://github.com.evil.example/{REPO}/code-scanning/1",
         URL,
         None,
         7,
@@ -138,7 +212,7 @@ def test_hostile_values_stay_in_their_field(github, url):
         )
     ]
     github.analyses = [analysis(EVIL, EVIL, EVIL, EVIL, commit_sha=EVIL, error=EVIL, warning=EVIL)]
-    report = security_report.build(github, REPO, NOW)
+    report = security_report.build(github, REPO, SHA, NOW)
     log = "\n".join(security_report.log_lines(report))
     out = log.splitlines()
     # str.splitlines also splits at U+2028 and the like: no value added a line.
@@ -159,7 +233,32 @@ def test_hostile_values_stay_in_their_field(github, url):
     table = [line for line in text.splitlines() if line.startswith("| ")]
     cells = [len(line.replace("\\|", "").split("|")) - 2 for line in table]
     assert cells == [7, 7, 6, 6]
+    assert no_links(text)
     assert "](" not in text and "<img" not in text and "`d`" not in text.replace("\\`", "")
+
+
+def no_links(text):
+    """No bare web or e-mail address in Markdown but this repository's own alert pages.
+
+    Written the way tests/test_output.py pins for ``md``: ":" escaped, "@" in an element."""
+    rest = re.sub(re.escape(URL) + r"[0-9]+\)", ")", text)
+    return not re.search(r"(?<!\\)://|[\w.+-]@", rest)
+
+
+def test_the_summary_links_to_nothing_but_the_alerts(github):
+    evil = (
+        "http://1249763844/p http://localhost/x http://evil\u3002example/login HTTPS://1/ "
+        "a@evil.example mailto:a@evil.example <https://evil.example>"
+    )
+    github.alerts = [
+        alert(1, evil, rule={"id": evil, "severity": evil}),
+        alert(2, most_recent_instance={"location": {"path": evil}}),
+    ]
+    github.analyses = [analysis(evil, evil, error=evil, warning=evil)]
+    text = security_report.markdown(security_report.build(github, REPO, SHA, NOW))
+    assert f"[open]({URL}1)" in text and f"[open]({URL}2)" in text
+    assert no_links(text)
+    assert not no_links(evil) and not no_links("a@b") and not no_links(f"{URL}1x")
 
 
 def test_field_marks_what_it_cut_and_shows_nothing_as_a_dash():
@@ -209,6 +308,72 @@ def test_analyses_stop_at_the_page_bound(monkeypatch):
     assert "state=" not in asked[0]
 
 
+@pytest.mark.parametrize(
+    "headers",
+    [
+        {"Link": '<https://x/a?b=1,2>; rel="prev", <https://x/n>; rel="next"'},
+        {"LINK": "<https://x/n>; rel=next"},
+        {"link": '<https://x/n>;rel="next",<https://x/l>;rel="last"'},
+        {"Link": '<https://x/n>; title="a, <b>; rel=x"; rel="next"'},
+        {"Link": "<https://x/n> ; type=a ; REL = Next"},
+        {"Link": '<https://x/n>; rel="last next"'},
+    ],
+)
+def test_the_next_page_is_found_in_every_spelling_of_the_header(headers):
+    assert next_link(headers) == "https://x/n"
+
+
+@pytest.mark.parametrize(
+    "header", ["", '<https://x/p>; rel="prev"', '<https://x/p>; title="rel=next"; rel=last']
+)
+def test_no_next_page(header):
+    assert next_link({"Link": header}) is None and next_link({}) is None
+
+
+def test_a_link_header_that_cannot_be_read_is_refused():
+    with pytest.raises(BadResponseError):
+        next_link({"Link": "https://x/n; rel=next"})
+
+
+def test_repeated_link_headers_are_read_together(monkeypatch):
+    """Through the real response class, which is where the spelling comes from."""
+    message = http.client.HTTPMessage()
+    message["lInK"] = '<https://api.invalid/2>; rel="prev"'
+    message["lInK"] = "<https://api.invalid/n>; rel=next"
+
+    class Response:
+        headers = message
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return None
+
+        def read(self):
+            return b"[{}]"
+
+    monkeypatch.setattr("urllib.request.urlopen", lambda req, timeout: Response())
+    api = HttpGitHub(token="", api_url="https://api.invalid")
+    items, complete = api.list_code_scanning_analyses(REPO, "refs/heads/main", 3)
+    assert (len(items), complete) == (3, False)
+
+
+def test_a_next_page_on_another_host_is_refused(monkeypatch):
+    api = HttpGitHub(token="", api_url="https://api.invalid")
+    real, asked = api._request, []
+
+    def request(method, url):
+        asked.append(url)
+        if len(asked) == 1:
+            return [{}], {"Link": "<https://api.invalid.evil.example/n>; rel=next"}
+        return real(method, url)
+
+    monkeypatch.setattr(api, "_request", request)
+    with pytest.raises(ValueError, match="refusing to call"):
+        api.list_code_scanning_alerts(REPO, "refs/heads/main")
+
+
 @pytest.mark.parametrize("payload", [{"message": "x"}, None, "text", ["text"], [None]])
 def test_an_answer_that_is_not_a_list_of_objects_is_refused(monkeypatch, payload):
     api = api_with(monkeypatch, lambda url: (payload, {}))
@@ -219,6 +384,7 @@ def test_an_answer_that_is_not_a_list_of_objects_is_refused(monkeypatch, payload
 def run(monkeypatch, github, summary):
     monkeypatch.setattr(cli, "HttpGitHub", lambda: github)
     monkeypatch.setenv("GITHUB_REPOSITORY", REPO)
+    monkeypatch.setenv("GITHUB_SHA", SHA)
     monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(summary))
     return cli.main(["security-report"])
 
@@ -233,6 +399,7 @@ def run(monkeypatch, github, summary):
         (TimeoutError(), "TimeoutError"),
         (json.JSONDecodeError("x", "", 0), "JSONDecodeError"),
         (http.client.IncompleteRead(b""), "IncompleteRead"),
+        (RecursionError(), "RecursionError"),
     ],
 )
 def test_a_list_that_cannot_be_read_fails_with_one_line(
@@ -251,6 +418,21 @@ def test_a_list_that_cannot_be_read_fails_with_one_line(
         assert "open alerts" not in text.lower() and "report complete" not in text.lower()
 
 
+def test_the_error_text_is_safe_in_the_summary(tmp_path, monkeypatch, github):
+    body = '{"message": "a|b <img src=x>\n[x](https://e.example)", "u": "https://docs.example/x"}'
+
+    def fail(*args):
+        raise HttpError(404, body)
+
+    github.list_code_scanning_alerts = fail
+    summary = tmp_path / "summary.md"
+    assert run(monkeypatch, github, summary) == 1
+    text = summary.read_text()
+    assert "GitHub API 404" in text and "docs" in text
+    assert "<img" not in text and "](" not in text and no_links(text)
+    assert len(text.splitlines()) == 3
+
+
 def test_a_missing_repository_name_fails(monkeypatch, capsys, github):
     monkeypatch.setattr(cli, "HttpGitHub", lambda: github)
     monkeypatch.delenv("GITHUB_REPOSITORY", raising=False)
@@ -266,7 +448,7 @@ def test_the_summary_holds_what_the_log_holds(tmp_path, monkeypatch, capsys, git
     before = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M")
     assert run(monkeypatch, github, summary) == 0
     out = capsys.readouterr().out.splitlines()
-    assert out[0].split(" | ")[3] >= before
+    assert out[0].split(" | ")[4] >= before and out[0].split(" | ")[3] == "f968568"
     assert out[1] == "open alerts: 2" and out[-1] == "report complete"
     text = summary.read_text()
     assert "### Open alerts: 2\n" in text and "### Analyses: 1\n" in text

@@ -175,15 +175,23 @@ pins every threshold.
 `community.cli security-report` prints the open code scanning alerts on `main` and, for each
 tool and category, the newest analysis with its time, commit, number of results and any error
 GitHub reports, to the job log and the run summary. GitHub shows code scanning alerts only to
-people with write access and to tokens with that permission; this makes them readable to whoever
-can read the job log, which on a public repository is any signed-in GitHub user. The log format
-is fixed (`tools/community/security_report.py`).
+people with write access and to tokens with the `security-events` permission. The log and the
+summary of a run in a public repository are publicly readable, so this publishes the open
+alerts. The log format is fixed (`tools/community/security_report.py`).
 
 - The token can read the repository and the code scanning alerts and change nothing. The job
   installs nothing and checks out only the branch it runs on, `main` on the schedule.
 - Rule names, paths and messages can come from submitted code. Each is cut to a maximum length
-  and kept to one field of one line, and is escaped in the summary; a link is shown only when it
-  points to an alert of this repository.
+  and kept to one field of one line, and is escaped in the summary, so that neither markup nor
+  a web or e-mail address in it becomes a link. The only links the report itself writes point to
+  alerts of this repository. A mention or reference in GitHub's own notation (`@name`, `#1`, a
+  commit id) can still be linked by GitHub, to a page on GitHub.
+- The first line names the commit the report ran on, to compare with the commit of each
+  analysis. They differ after an automatic merge, for which GitHub starts no push workflow,
+  until the next CodeQL and Scorecard runs.
+- At most 1000 alerts and the newest 300 analyses are read. When there are more analyses, the
+  report says how far back it read, and calls the list incomplete only when that is less than 8
+  days, because CodeQL runs at least weekly.
 - The run fails only when the alerts or the analyses could not be read, and then prints no
   count, so a failed run never looks like "no alerts". A complete log ends with
   `report complete`.
@@ -195,9 +203,9 @@ this repository and has no merge rights.
 
 | What | Where it is seen | Who acts |
 |---|---|---|
-| Code scanning alerts (CodeQL, Scorecard) | Security tab; printed by the Security report workflow, where the daily agent reads them | The owner dismisses alerts |
+| Code scanning alerts (CodeQL, Scorecard) | Security tab; printed by the Security report workflow, where the daily agent reads them | For a finding in the Python tooling, the tests or the documents the daily agent opens a pull request and the owner merges it. A finding in a workflow or a setting it reports to the owner, with the change to make. The owner dismisses false positives |
 | Dependabot alerts and pull requests | GitHub; the daily agent reads them directly | Security updates of `tools/requirements-dev.txt`, `-lint.txt` and `-scan.txt` merge automatically (see Auto-merge); the rest is the owner's |
-| Private vulnerability reports | Security tab; the daily agent reads them and reports to the owner only | The owner |
+| Private vulnerability reports | Security tab; the daily agent reads them only if its access allows (see Known gaps) and reports to the owner only | The owner; never through a public pull request, which would reveal the report |
 | Listing reports (issues with the label `report`) | Issues; the daily agent assesses them | For a harmful listing the daily agent opens the pull request on `revoked.json`; the owner merges it |
 | Runs on `main` | Actions; the daily agent reads failed jobs and the warnings of Publish | The owner |
 | Secret scanning alerts | Security tab; GitHub notifies the owner. Neither a workflow token nor the daily agent can read them. Push protection is on | The owner |
@@ -363,8 +371,15 @@ index did not change (`--changed-flag`).
 - **Secret scanning alerts are the owner's alone.** GitHub gives them neither to a workflow
   token nor to the daily agent, so no report here mentions them. Only GitHub's own notification
   tells the owner of one.
-- **Only the owner can dismiss an alert.** Until then an alert that needs no change stays open
-  and stays in every report.
+- **Nothing in this repository dismisses an alert; the owner does.** Until then an alert that
+  needs no change stays open and stays in every report. The tokens of the CodeQL and Scorecard
+  jobs could dismiss one, because uploading results needs `security-events: write`; no step
+  does.
+- **The daily agent may not see private vulnerability reports.** GitHub returns an unpublished
+  report only to an administrator, a security manager or a collaborator on that report. With any
+  other access the list is empty, without an error, so "no reports" and "no access" look the
+  same. Until the owner has confirmed it once with a test report (`docs/owner-setup.md` §5),
+  count on GitHub's own notification only.
 - **Automatic security updates are not reviewed.** An auto-merged security update of the scan,
   dev or lint pins is installed, unreviewed and with no cooldown, by the pull-request checks
   (read-only token, no secret), including the scanners that decide whether a submission

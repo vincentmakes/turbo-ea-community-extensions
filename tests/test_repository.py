@@ -68,7 +68,9 @@ def test_defaults_and_jobs_are_least_privilege(wf):
     for job, lines in found.items():
         body = "\n".join(lines)
         assert re.search(r"^    permissions:", body, re.M), f"{wf.name}:{job} no permissions"
-        assert re.search(r"^    timeout-minutes: \d+", body, re.M), f"{wf.name}:{job} no timeout"
+        assert re.search(r"^    timeout-minutes: [1-9]\d*$", body, re.M), (
+            f"{wf.name}:{job} no timeout"
+        )
 
 
 @pytest.mark.parametrize("wf", WORKFLOWS, ids=lambda p: p.name)
@@ -454,9 +456,20 @@ def test_reading_the_scores_cannot_stop_the_scorecard_upload():
     assert names[upload + 1 :] == ["Read the scores", "Print the scores"]
     read = found["Read the scores"]
     assert "        continue-on-error: true" in read
-    assert any(re.fullmatch(r"        timeout-minutes: \d", line) for line in read)
+    (step,) = re.findall(r"^        timeout-minutes: (\d+)$", "\n".join(read), re.M)
+    (job,) = re.findall(r"^    timeout-minutes: (\d+)$", SCORECARD_WORKFLOW.read_text(), re.M)
+    assert 0 < int(step) < int(job)
     for name in names[upload + 1 :]:
         assert "        if: ${{ !cancelled() }}" in found[name], name
+
+
+def test_only_reading_the_scores_may_fail_without_failing_the_scorecard_job():
+    """A failed scan or upload must be red: green means that the alerts are up to date."""
+    code = re.sub(r"(^|\s+)#.*", "", SCORECARD_WORKFLOW.read_text(), flags=re.M)
+    assert code.count("continue-on-error") == 1
+    assert "continue-on-error" in "\n".join(steps(code)["Read the scores"])
+    for name in ("Run Scorecard", "Upload to the Security tab"):
+        assert not re.search(r"^        if:", "\n".join(steps(code)[name]), re.M), name
 
 
 def scores(*checks):
@@ -501,6 +514,13 @@ def test_security_report_reads_code_scanning_and_nothing_else():
     body = "\n".join(lines) + "\n"
     block = re.search(r"^    permissions:\n((?:      .*\n)+)", body, re.M).group(1)
     assert block.splitlines() == ["      contents: read", "      security-events: read"]
+
+
+def test_a_security_report_that_could_not_read_the_alerts_is_red():
+    text = re.sub(r"(^|\s+)#.*", "", REPORT_WORKFLOW.read_text(), flags=re.M)
+    assert "continue-on-error" not in text
+    # The job's own condition is the only one: no step is ever skipped.
+    assert re.findall(r"^( *)(?:- )?if:", text, re.M) == ["    "]
 
 
 def test_security_report_gives_the_token_to_the_report_step_only_and_installs_nothing():

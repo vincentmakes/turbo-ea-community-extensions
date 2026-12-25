@@ -83,7 +83,7 @@ jobs:
       - name: Read the scores
         if: ${{ !cancelled() }}
         continue-on-error: true
-        timeout-minutes: 8
+        timeout-minutes: 3
         env:
           GITHUB_AUTH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}

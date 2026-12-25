@@ -46,6 +46,16 @@ def test_md_writes_entities_whole():
     assert md('it\'s <b> & "q"') == "it&#39;s &lt;b&gt; &amp; &quot;q&quot;"
 
 
+def test_md_breaks_bare_addresses():
+    """GitHub links these without any markup. What stops it was tried out with cmark-gfm."""
+    assert md("http://1249763844/p") == "http\\://1249763844/p"
+    at = "<span>@</span>"
+    assert md("mailto:a.b@evil.example") == f"mailto\\:a\\.b{at}evil\\.example"
+    assert md("a_@b <i>@c") == f"a\\_{at}b &lt;i&gt;@c"
+    # Not an address: left readable.
+    assert md("comment `@dependabot rebase`") == "comment \\`@dependabot rebase\\`"
+
+
 def _lines(out):
     return [line for line in out.splitlines() if line.startswith("::")]
 

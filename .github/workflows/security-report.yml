@@ -18,7 +18,8 @@ on:
 
 permissions: {}
 
-# A second start waits: whoever started a run by hand is waiting for that run's log.
+# Never cancel a run that has started: whoever started it by hand is waiting for its log. One
+# more start waits for it; a further one replaces the one that waits.
 concurrency:
   group: security-report
   cancel-in-progress: false

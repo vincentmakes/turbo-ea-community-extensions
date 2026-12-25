@@ -16,7 +16,9 @@ import urllib.request
 from datetime import UTC, datetime
 from typing import Any, Protocol
 
-_NEXT_LINK = re.compile(r'<([^>]+)>;\s*rel="next"')
+# One entry of a Link header (RFC 8288): "<url>" and its parameters, quoted or not.
+_PARAM = r"""\s*;\s*([\w!#$%&'*+.^`|~-]+)(?:\s*=\s*("[^"]*"|[^\s;,"]*))?"""
+_LINK_ENTRY = re.compile(rf"<([^>]*)>((?:{_PARAM})*)")
 PAGE_SIZE = 100
 MAX_PAGES = 10
 
@@ -69,6 +71,20 @@ class BadResponseError(RuntimeError):
     """An answer that is JSON but not the list of objects the endpoint documents."""
 
 
+def next_link(headers: Any) -> str | None:
+    """The rel=next URL of a response's Link header, whatever the header's spelling."""
+    header = ", ".join(v for k, v in headers.items() if k.lower() == "link")
+    entries = _LINK_ENTRY.findall(header)
+    if header.strip() and not entries:
+        # Read as "no more pages", it would cut the list without a word.
+        raise BadResponseError("the API returned a Link header that cannot be read")
+    for url, params, *_ in entries:
+        for name, value in re.findall(_PARAM, params):
+            if name.lower() == "rel" and "next" in value.strip('"').lower().split():
+                return url
+    return None
+
+
 class HttpGitHub:
     def __init__(self, token: str | None = None, api_url: str | None = None):
         self.token = token if token is not None else os.environ.get("GITHUB_TOKEN", "")
@@ -78,7 +94,7 @@ class HttpGitHub:
         if not self.api_url.startswith("https://"):
             raise ValueError("the GitHub API URL must be https")
 
-    def _request(self, method: str, url: str, body: dict | None = None) -> tuple[Any, dict]:
+    def _request(self, method: str, url: str, body: dict | None = None) -> tuple[Any, Any]:
         if not url.startswith(self.api_url + "/"):
             raise ValueError(f"refusing to call {url}")
         data = json.dumps(body).encode() if body is not None else None
@@ -93,7 +109,7 @@ class HttpGitHub:
         try:
             with urllib.request.urlopen(req, timeout=30) as resp:  # noqa: S310  # nosec B310
                 raw = resp.read()
-                headers = dict(resp.headers)
+                headers = resp.headers
         except urllib.error.HTTPError as exc:
             raise HttpError(exc.code, exc.read().decode("utf-8", "replace")[:300]) from exc
         return (json.loads(raw) if raw else None), headers
@@ -122,8 +138,7 @@ class HttpGitHub:
             if not isinstance(page, list):
                 raise BadResponseError("the API did not return a list")
             items.extend(page)
-            match = _NEXT_LINK.search(headers.get("Link", "") or headers.get("link", ""))
-            url = match.group(1) if match else None
+            url = next_link(headers)
             pages += 1
         return items, url is None
 

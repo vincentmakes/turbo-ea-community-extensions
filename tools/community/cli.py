@@ -124,7 +124,10 @@ def cmd_sarif_gate(args: argparse.Namespace) -> int:
 def cmd_security_report(args: argparse.Namespace) -> int:
     try:
         report = security_report.build(
-            HttpGitHub(), os.environ.get("GITHUB_REPOSITORY", ""), datetime.now(UTC)
+            HttpGitHub(),
+            os.environ.get("GITHUB_REPOSITORY", ""),
+            os.environ.get("GITHUB_SHA", ""),
+            datetime.now(UTC),
         )
     except security_report.UnreadableError as exc:
         print(command("error", exc))
