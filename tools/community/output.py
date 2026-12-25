@@ -24,6 +24,20 @@ def clean(text: object) -> str:
     return out[:MAX_LINE]
 
 
+def field(text: object, cap: int) -> str:
+    """One field of a log line whose fields are separated by " | ", or "-" when empty.
+
+    Cleaned, runs of spaces collapsed, cut to ``cap`` characters ("..." marks the cut), "|"
+    written as "%7C" so a value never adds a field, and "##[" broken up, which the runner reads
+    as a workflow command anywhere in a line. A line must still start with fixed text: "::" is
+    left alone.
+    """
+    out = " ".join(clean("" if text is None else text).split())
+    if len(out) > cap:
+        out = out[:cap] + "..."
+    return out.replace("|", "%7C").replace("##[", "## [") or "-"
+
+
 def command(level: str, text: object) -> str:
     """A ``::level::message`` workflow command line (also escaping GitHub's own codes)."""
     message = clean(text).replace("%", "%25")

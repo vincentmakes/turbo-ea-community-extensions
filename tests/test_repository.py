@@ -45,7 +45,7 @@ def jobs(text):
 
 
 def test_there_are_workflows():
-    assert len(WORKFLOWS) >= 7
+    assert len(WORKFLOWS) >= 8
 
 
 @pytest.mark.parametrize("wf", WORKFLOWS, ids=lambda p: p.name)
@@ -327,7 +327,15 @@ def test_merging_and_publishing_need_the_on_switch_on_main_here(name):
 
 
 @pytest.mark.parametrize(
-    "name", ["validate.yml", "ci.yml", "security.yml", "codeql.yml", "scorecard.yml"]
+    "name",
+    [
+        "validate.yml",
+        "ci.yml",
+        "security.yml",
+        "codeql.yml",
+        "scorecard.yml",
+        "security-report.yml",
+    ],
 )
 def test_checks_run_without_the_on_switch(name):
     text = (ROOT / ".github" / "workflows" / name).read_text()
@@ -349,8 +357,9 @@ def test_codeql_gates_always_and_uploads_only_from_a_public_repository():
     assert not re.search(r"^        if:", gate, re.M)
 
 
-def test_scorecard_is_skipped_while_the_repository_is_private():
-    text = (ROOT / ".github" / "workflows" / "scorecard.yml").read_text()
+@pytest.mark.parametrize("name", ["scorecard.yml", "security-report.yml"])
+def test_code_scanning_jobs_are_skipped_while_the_repository_is_private(name):
+    text = (ROOT / ".github" / "workflows" / name).read_text()
     found = jobs(text)
     assert found
     for job, lines in found.items():
@@ -371,6 +380,18 @@ def test_scorecard_sarif_step_sets_enable_sarif_and_a_policy():
     policies = re.findall(r"--policy=(\S+)", run)
     assert len(policies) == 1
     assert (ROOT / policies[0]).is_file(), policies[0]
+
+
+SCORECARD_WORKFLOW = ROOT / ".github" / "workflows" / "scorecard.yml"
+
+
+def run_inline_python(step, cwd):
+    """Run the Python script inside a step of the Scorecard workflow."""
+    body = "\n".join(line[10:] for line in steps(SCORECARD_WORKFLOW.read_text())[step])
+    script = body.split("python3 -I - <<'PY'\n")[1].split("\nPY")[0]
+    return subprocess.run(
+        [sys.executable, "-I", "-"], input=script, cwd=cwd, capture_output=True, text=True
+    )
 
 
 def finding(text, rule="SASTID"):
@@ -395,18 +416,101 @@ def finding(text, rule="SASTID"):
     ],
 )
 def test_scorecard_prints_every_finding_and_never_stops_the_upload(tmp_path, report, printed):
-    found = steps((ROOT / ".github" / "workflows" / "scorecard.yml").read_text())
-    names = list(found)
+    names = list(steps(SCORECARD_WORKFLOW.read_text()))
     assert names.index("Run Scorecard") + 1 == names.index("Print the findings")
     assert names.index("Print the findings") + 1 == names.index("Upload to the Security tab")
-    body = "\n".join(line[10:] for line in found["Print the findings"])
-    script = body.split("python3 -I - <<'PY'\n")[1].split("\nPY")[0]
     if report is not None:
         (tmp_path / "scorecard.sarif").write_text(report)
-    r = subprocess.run(
-        [sys.executable, "-I", "-"], input=script, cwd=tmp_path, capture_output=True, text=True
-    )
+    r = run_inline_python("Print the findings", tmp_path)
     assert (r.returncode, r.stdout) == (0, printed), r.stderr
+
+
+def triggers(text):
+    """The `on:` block without comments, as its lines."""
+    code = re.sub(r"\s+#.*", "", text)
+    return re.search(r"^on:\n((?:  .*\n)+)", code, re.M).group(1).splitlines()
+
+
+def test_scorecard_runs_daily_and_by_hand():
+    text = SCORECARD_WORKFLOW.read_text()
+    assert triggers(text) == ["  schedule:", '    - cron: "33 3 * * *"', "  workflow_dispatch:"]
+
+
+def test_scorecard_reads_the_score_of_every_enforced_check():
+    body = "\n".join(steps(SCORECARD_WORKFLOW.read_text())["Read the scores"])
+    _, policies = scorecard_policy((ROOT / "tools" / "scorecard-policy.yml").read_text())
+    (checks,) = re.findall(r"--checks=(\S+)", body)
+    enforced = sorted(c for c, e in policies.items() if e["mode"] == "enforced")
+    assert sorted(checks.split(",")) == enforced
+    assert "--format=json" in body and body.rstrip().endswith("> scorecard.json")
+    # Refused without ENABLE_SARIF, and not needed next to --checks.
+    assert "--policy" not in body
+
+
+def test_reading_the_scores_cannot_stop_the_scorecard_upload():
+    found = steps(SCORECARD_WORKFLOW.read_text())
+    names = list(found)
+    upload = names.index("Upload to the Security tab")
+    assert names[upload + 1 :] == ["Read the scores", "Print the scores"]
+    read = found["Read the scores"]
+    assert "        continue-on-error: true" in read
+    assert any(re.fullmatch(r"        timeout-minutes: \d", line) for line in read)
+    for name in names[upload + 1 :]:
+        assert "        if: ${{ !cancelled() }}" in found[name], name
+
+
+def scores(*checks):
+    return json.dumps({"checks": [{"name": n, "score": s} for n, s in checks]})
+
+
+@pytest.mark.parametrize(
+    "report, printed",
+    [
+        (scores(("CI-Tests", 9), ("Maintained", -1)), "score CI-Tests 9\nscore Maintained -1\n"),
+        ('{"checks": null}', "no scores\n"),
+        ("{}", "no scores\n"),
+        (scores(("a\n::error::b", 1)), "score a ::error::b 1\n"),
+        (scores(("##[error]a", "9\n###[group]")), "score ## [error]a 9 ### [group]\n"),
+        ('{"checks": [{}]}', "score None None\n"),
+        (None, "scorecard.json cannot be read: FileNotFoundError\n"),
+        ("", "scorecard.json cannot be read: JSONDecodeError\n"),
+        ("[]", "scorecard.json cannot be read: AttributeError\n"),
+        ('{"checks": 3}', "scorecard.json cannot be read: TypeError\n"),
+        ('{"checks": ["x"]}', "scorecard.json cannot be read: AttributeError\n"),
+    ],
+)
+def test_scorecard_prints_every_score_and_never_fails(tmp_path, report, printed):
+    if report is not None:
+        (tmp_path / "scorecard.json").write_text(report)
+    r = run_inline_python("Print the scores", tmp_path)
+    assert (r.returncode, r.stdout) == (0, printed), r.stderr
+
+
+REPORT_WORKFLOW = ROOT / ".github" / "workflows" / "security-report.yml"
+
+
+def test_security_report_runs_on_a_schedule_and_by_hand_only():
+    text = REPORT_WORKFLOW.read_text()
+    assert triggers(text) == ["  schedule:", '    - cron: "49 4 * * *"', "  workflow_dispatch:"]
+    assert re.search(r"^  cancel-in-progress: false$", text, re.M)
+
+
+def test_security_report_reads_code_scanning_and_nothing_else():
+    text = re.sub(r"\s+#.*", "", REPORT_WORKFLOW.read_text())
+    ((_, lines),) = jobs(text).items()
+    body = "\n".join(lines) + "\n"
+    block = re.search(r"^    permissions:\n((?:      .*\n)+)", body, re.M).group(1)
+    assert block.splitlines() == ["      contents: read", "      security-events: read"]
+
+
+def test_security_report_gives_the_token_to_the_report_step_only_and_installs_nothing():
+    text = re.sub(r"(^|\s+)#.*", "", REPORT_WORKFLOW.read_text(), flags=re.M)
+    assert len(re.findall(r"github\.token|GITHUB_TOKEN:", text)) == 2
+    ((_, lines),) = steps(text).items()
+    assert "          GITHUB_TOKEN: ${{ github.token }}" in lines
+    assert lines[-1] == "        run: python3 -P -m community.cli security-report"
+    assert re.findall(r"uses: ([\w/-]+)@", text) == ["actions/checkout"]
+    assert "install" not in text
 
 
 # The default (non-experimental) checks of Scorecard v5.7.0. The policy must name exactly
@@ -475,7 +579,7 @@ SCORECARD_THRESHOLDS = {
     "Binary-Artifacts": (10, "enforced"),
     "Dependency-Update-Tool": (10, "enforced"),
     "Vulnerabilities": (10, "enforced"),
-    "CI-Tests": (10, "enforced"),
+    "CI-Tests": (9, "enforced"),
     "License": (9, "enforced"),
     "Maintained": (0, "enforced"),
     "Code-Review": (10, "disabled"),

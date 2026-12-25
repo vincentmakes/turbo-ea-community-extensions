@@ -9,18 +9,22 @@ import sys
 from datetime import UTC, datetime
 from pathlib import Path
 
-from community import automerge, publish, sarif, validate_pr
+from community import automerge, publish, sarif, security_report, validate_pr
 from community.github import HttpGitHub, HttpPyPI
 from community.output import command, md
 
 TOOLS_DIR = Path(__file__).resolve().parent.parent
 
 
-def _summary(text: str) -> None:
+def _write_summary(text: str) -> None:
     path = os.environ.get("GITHUB_STEP_SUMMARY")
     if path:
         with open(path, "a", encoding="utf-8") as fh:
             fh.write(text)
+
+
+def _summary(text: str) -> None:
+    _write_summary(text)
     print(text)
 
 
@@ -117,6 +121,20 @@ def cmd_sarif_gate(args: argparse.Namespace) -> int:
     return 1 if failures else 0
 
 
+def cmd_security_report(args: argparse.Namespace) -> int:
+    try:
+        report = security_report.build(
+            HttpGitHub(), os.environ.get("GITHUB_REPOSITORY", ""), datetime.now(UTC)
+        )
+    except security_report.UnreadableError as exc:
+        print(command("error", exc))
+        _write_summary(f"## Security report\n\nNot made: {md(exc)}\n")
+        return 1
+    print("\n".join(security_report.log_lines(report)))
+    _write_summary(security_report.markdown(report))
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="community")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -139,12 +157,14 @@ def main(argv: list[str] | None = None) -> int:
     )
     p = sub.add_parser("sarif-gate")
     p.add_argument("paths", nargs="+")
+    sub.add_parser("security-report")
     args = parser.parse_args(argv)
     handlers = {
         "validate-pr": cmd_validate_pr,
         "automerge": cmd_automerge,
         "publish": cmd_publish,
         "sarif-gate": cmd_sarif_gate,
+        "security-report": cmd_security_report,
     }
     return handlers[args.command](args)
 
