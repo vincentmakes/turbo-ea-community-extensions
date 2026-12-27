@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.6.4] - 2026-12-27
+
+### Changed
+- Diagram XML is parsed through an expat parser that refuses any DOCTYPE/entity declaration and never expands parameter entities, so a crafted diagram cannot expand entities or reference external resources when the export runs (the earlier string check in 0.6.3 also satisfies CodeQL's xml-bomb query only for one of the two calls; this replaces it). Diagram payloads without a DTD behave exactly as before.
+
+
 ## [0.6.3] - 2026-12-27
 
 ### Changed

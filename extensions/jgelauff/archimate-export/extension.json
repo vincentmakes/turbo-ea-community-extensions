@@ -1,7 +1,7 @@
 {
   "key": "local-jgelauff--archimate-export",
   "name": "ArchiMate Export",
-  "version": "0.6.3",
+  "version": "0.6.4",
   "vendor": "Jos Gelauff",
   "license": "MIT",
   "homepage": "https://github.com/jgelauff/turbo-ea-archimate-export",
@@ -19,7 +19,7 @@
   "backend": {
     "entrypoint": "turbo_ext_local_archimate_export.archimate_export:extension",
     "wheels": [
-      "wheels/turbo_ext_local_archimate_export-0.6.3-py3-none-any.whl"
+      "wheels/turbo_ext_local_archimate_export-0.6.4-py3-none-any.whl"
     ]
   },
   "frontend": {

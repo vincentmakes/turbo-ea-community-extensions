@@ -18,6 +18,7 @@ from __future__ import annotations
 import re
 import uuid
 import xml.etree.ElementTree as ET
+import xml.parsers.expat as expat
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -394,17 +395,35 @@ _XML_DECL = re.compile(r"^\s*(?:<\?xml[^>]*\?>\s*)?", re.IGNORECASE)
 
 
 def _safe_parse(xml: str) -> ET.Element:
-    """Parse XML without letting a DTD or entity declaration through.
+    """Parse diagram XML into an Element, without DTD or entity expansion.
 
-    A diagram's XML comes from the repository, but it is still parsed as data:
-    refuse a DOCTYPE/ENTITY declaration so a crafted document cannot expand
-    entities or point at external resources (the xml-bomb pattern). Diagram
-    XML written by Turbo EA never carries a DTD.
+    A diagram's XML comes from the repository, so it is parsed as data only.
+    The document is fed to expat with a DOCTYPE handler that refuses any DTD
+    and parameter-entity parsing switched off; internal entities therefore
+    never expand and nothing external is ever fetched. Diagram XML written by
+    Turbo EA never carries a DTD, so normal payloads are unaffected.
     """
-    head = xml[:4096]
-    if re.search(r"<!\s*(?:DOCTYPE|ENTITY|ELEMENT|ATTLIST)\b", head, re.IGNORECASE):
+    builder = ET.TreeBuilder()
+    parser = expat.ParserCreate()
+
+    def _no_doctype(*_args: Any) -> None:
         raise ET.ParseError("DTD declarations are not accepted in diagram XML")
-    return ET.fromstring(xml)
+
+    parser.StartDoctypeDeclHandler = _no_doctype
+    parser.EntityDeclHandler = _no_doctype
+    parser.UnparsedEntityDeclHandler = _no_doctype
+    parser.SetParamEntityParsing(expat.XML_PARAM_ENTITY_PARSING_NEVER)
+    parser.StartElementHandler = builder.start
+    parser.EndElementHandler = builder.end
+    parser.CharacterDataHandler = builder.data
+    try:
+        parser.Parse(xml, True)
+    except expat.ExpatError as exc:
+        raise ET.ParseError(str(exc)) from exc
+    root = builder.close()
+    if root is None:
+        raise ET.ParseError("empty document")
+    return root
 
 
 def _parse_pages(xml: str) -> list[tuple[str, ET.Element]]:
