@@ -390,13 +390,30 @@ def _geom(cell: ET.Element) -> tuple[float, float, float, float] | None:
         return None
 
 
+_XML_DECL = re.compile(r"^\s*(?:<\?xml[^>]*\?>\s*)?", re.IGNORECASE)
+
+
+def _safe_parse(xml: str) -> ET.Element:
+    """Parse XML without letting a DTD or entity declaration through.
+
+    A diagram's XML comes from the repository, but it is still parsed as data:
+    refuse a DOCTYPE/ENTITY declaration so a crafted document cannot expand
+    entities or point at external resources (the xml-bomb pattern). Diagram
+    XML written by Turbo EA never carries a DTD.
+    """
+    head = xml[:4096]
+    if re.search(r"<!\s*(?:DOCTYPE|ENTITY|ELEMENT|ATTLIST)\b", head, re.IGNORECASE):
+        raise ET.ParseError("DTD declarations are not accepted in diagram XML")
+    return ET.fromstring(xml)
+
+
 def _parse_pages(xml: str) -> list[tuple[str, ET.Element]]:
     """[(page name, <root>)] for every uncompressed page a diagram carries."""
     if not xml or not xml.strip():
         return []
     if "<mxfile" in xml:
         try:
-            root = ET.fromstring(xml)
+            root = _safe_parse(xml)
         except ET.ParseError:
             return []
         out: list[tuple[str, ET.Element]] = []
@@ -410,7 +427,7 @@ def _parse_pages(xml: str) -> list[tuple[str, ET.Element]]:
         return out
     if "<mxGraphModel" in xml:
         try:
-            gm = ET.fromstring(xml)
+            gm = _safe_parse(xml)
         except ET.ParseError:
             return []
         r = gm.find("root")

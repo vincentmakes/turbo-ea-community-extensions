@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "turbo-ext-local-archimate-export"
-version = "0.6.2"
+version = "0.6.3"
 description = "ArchiMate Exchange export for Turbo EA"
 requires-python = ">=3.11"
 

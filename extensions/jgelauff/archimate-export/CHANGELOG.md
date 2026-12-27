@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.6.3] - 2026-12-27
+
+### Changed
+- Diagram XML is parsed with a guard: a DOCTYPE/ENTITY declaration in a diagram payload is refused (the page simply shows no views for it), so a crafted diagram cannot expand entities or reference external resources when the export runs.
+
+
 ## [0.6.2] - 2026-12-27
 
 ### Changed
