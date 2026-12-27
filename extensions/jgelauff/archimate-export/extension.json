@@ -1,0 +1,34 @@
+{
+  "key": "local-jgelauff--archimate-export",
+  "name": "ArchiMate Export",
+  "version": "0.6.2",
+  "vendor": "Jos Gelauff",
+  "license": "MIT",
+  "homepage": "https://github.com/jgelauff/turbo-ea-archimate-export",
+  "summary": "Exports the repository to an ArchiMate exchange file, optionally with the diagrams as ArchiMate views.",
+  "description": "Exports the repository to the ArchiMate Exchange File Format (XML). The ArchiMate element and relationship types follow the mapping in your metamodel. Every element carries a property linking back to its card in Turbo EA.\n\nOptionally the Turbo EA diagrams are added as ArchiMate views: cards become elements, lines become relationships, and a drawing can keep its layout. Diagrams that are built from free ArchiMate shapes instead of cards can have those shapes exported as elements.\n\nThe extension page has four checkboxes (archived cards, diagrams as views, only ArchiMate-notation diagrams, ArchiMate shapes without a card) and a Download XML button, followed by a short report of what was written and skipped.",
+  "logo": "logo.png",
+  "core": {
+    "min": "2.244.0"
+  },
+  "sdk_version": "1.23",
+  "capabilities": [
+    "backend",
+    "frontend"
+  ],
+  "backend": {
+    "entrypoint": "turbo_ext_local_archimate_export.archimate_export:extension",
+    "wheels": [
+      "wheels/turbo_ext_local_archimate_export-0.6.2-py3-none-any.whl"
+    ]
+  },
+  "frontend": {
+    "entry": "frontend/entry.js"
+  },
+  "permissions": {
+    "ext.local-jgelauff--archimate-export.export": "Export the repository to ArchiMate Exchange"
+  },
+  "grants": [
+    "core.cards.read"
+  ]
+}
