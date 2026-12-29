@@ -1,7 +1,7 @@
 {
   "format": "turbo-ea-community-extensions-index",
   "format_version": 1,
-  "generated_at": "2026-12-25T11:55:38Z",
+  "generated_at": "2026-12-29T20:04:29Z",
   "extensions": [
     {
       "key": "community-vincentmakes--cloud-principles",
@@ -36,6 +36,24 @@
       "size": 310167,
       "published_at": "2026-12-25T11:55:38Z",
       "publisher_key": "dTiIuQKZvW/MuPYfrZdxmABiO/T6cV++8Hprj70nqpM="
+    },
+    {
+      "key": "local-jgelauff--archimate-export",
+      "tier": "code",
+      "publisher": "jgelauff",
+      "name": "ArchiMate Export",
+      "summary": "Exports the repository to an ArchiMate exchange file, optionally with the diagrams as ArchiMate views.",
+      "description": "Exports the repository to the ArchiMate Exchange File Format (XML). The ArchiMate element and relationship types follow the mapping in your metamodel. Every element carries a property linking back to its card in Turbo EA.\n\nOptionally the Turbo EA diagrams are added as ArchiMate views: cards become elements, lines become relationships, and a drawing can keep its layout. Diagrams that are built from free ArchiMate shapes instead of cards can have those shapes exported as elements.\n\nThe extension page has four checkboxes (archived cards, diagrams as views, only ArchiMate-notation diagrams, ArchiMate shapes without a card) and a Download XML button, followed by a short report of what was written and skipped.",
+      "version": "0.6.4",
+      "core_min": "2.244.0",
+      "capabilities": [
+        "backend",
+        "frontend"
+      ],
+      "sha256": "044f2693537651640d03e3baeb52f8c670291ebb278fafb40a1dd7fb6f6bd7b7",
+      "size": 60828,
+      "published_at": "2026-12-29T20:04:29Z",
+      "publisher_key": "u6lO4xGZnahrG/jVEcnqWJcRe8sCYogBFQ2WzqaI5Qg="
     }
   ],
   "revoked": [],
