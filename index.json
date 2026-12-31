@@ -1,7 +1,7 @@
 {
   "format": "turbo-ea-community-extensions-index",
   "format_version": 1,
-  "generated_at": "2026-12-30T21:58:10Z",
+  "generated_at": "2026-12-31T21:55:08Z",
   "extensions": [
     {
       "key": "community-vincentmakes--cloud-principles",
@@ -53,6 +53,24 @@
       "sha256": "d028077dba63e7cf3c1f1088cf11ef56f4359c1042211dfa7c178468df723d71",
       "size": 86739,
       "published_at": "2026-12-30T21:58:10Z",
+      "publisher_key": "u6lO4xGZnahrG/jVEcnqWJcRe8sCYogBFQ2WzqaI5Qg="
+    },
+    {
+      "key": "local-jgelauff--archimate-import",
+      "tier": "code",
+      "publisher": "jgelauff",
+      "name": "ArchiMate Import",
+      "summary": "Imports an ArchiMate® exchange file into Turbo EA with a metamodel check and a preview before applying.",
+      "description": "Reads an ArchiMate® Exchange File Format (XML) file, checks the element and relationship types against the ArchiMate® mapping in the Turbo EA metamodel, and shows a preview of what would be created, updated, skipped or conflicts. The admin selects the rows to apply; the import then runs through the extension data bridge in one audited batch that can be rolled back from the Audit log.\n\nFiles written by the ArchiMate® Export extension (with the re-import properties option) round-trip: the Turbo EA card id, card type, subtype, card fields, relationship type and hierarchy are read back from the tea-* properties, and the preview shows what changed since the export.\n\nThis page sits under Admin and needs the extension import permission. It never changes the metamodel: an ArchiMate® element type without a card type in the metamodel is reported as a conflict.",
+      "version": "0.2.2",
+      "core_min": "2.244.0",
+      "capabilities": [
+        "backend",
+        "frontend"
+      ],
+      "sha256": "9b3d147cfd254fedb0194b07b5737643c65c6b307f38fa71a759f7c506fabeb0",
+      "size": 72586,
+      "published_at": "2026-12-31T21:55:08Z",
       "publisher_key": "u6lO4xGZnahrG/jVEcnqWJcRe8sCYogBFQ2WzqaI5Qg="
     }
   ],
